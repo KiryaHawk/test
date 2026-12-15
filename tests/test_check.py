@@ -24,6 +24,8 @@ class CheckTests(unittest.TestCase):
             ROOT / "AGENTS.md",
             *ROOT.glob("docs/*.md"),
             ROOT / "docs/map.html",
+            ROOT / "examples/wfm/dec15.json",
+            ROOT / "tests/test_wfm_reference.py",
             ROOT / ".github/pull_request_template.md",
             *ROOT.glob(".agents/skills/*/SKILL.md"),
         ]

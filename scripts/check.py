@@ -50,7 +50,7 @@ def check_skill(folder):
 
 def main():
     for name in ("README.md", "AGENTS.md", "docs/workflow.md",
-                 "docs/cloud.md", "docs/knowledge.md", ".github/pull_request_template.md"):
+                 "docs/cloud.md", "docs/knowledge.md", "docs/wfm.md", ".github/pull_request_template.md"):
         path = ROOT / name
         content = read(path)
         check_links(path, content)
