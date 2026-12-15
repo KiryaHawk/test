@@ -281,7 +281,14 @@ export function changeDay(x, ids, date, dep, status, times, pin, alternatives, w
         t.breakMinutes === (slot(times.breakEnd) - slot(times.breakStart)) * 30,
     );
   if (allowed) {
-    const edit = { ...times, employeeId: id, departmentId: dep, date };
+    const previousShift = x.baseline.find((b) => who(b, date, id));
+    const edit = {
+      ...times,
+      actualHours: previousShift?.actualHours,
+      employeeId: id,
+      departmentId: dep,
+      date,
+    };
     x.baseline = x.baseline.filter((b) => !who(b, date, id)).concat(edit);
     x.locks = x.locks.filter((b) => !who(b, date, id));
     if (pin) x.locks.push(edit);
@@ -297,6 +304,7 @@ export function changeDay(x, ids, date, dep, status, times, pin, alternatives, w
 export function applyShift(x, ids, date, departmentId, status, times, pin, alternative = []) {
   if (!ids.length) throw Error('Выберите сотрудников');
   const hit = (s) => s.date === date && ids.includes(s.employeeId);
+  const actual = new Map(x.baseline.filter(hit).map((s) => [s.employeeId, s.actualHours]));
   for (const k of ['baseline', 'availability', 'locks']) x[k] = x[k].filter((s) => !hit(s));
   if (status === 'unknown') return;
   let template;
@@ -310,7 +318,7 @@ export function applyShift(x, ids, date, departmentId, status, times, pin, alter
   for (const employeeId of ids) {
     const v = { date, employeeId, status, windows: [], templateIds: [] };
     if (template) {
-      const s = { ...times, date, departmentId, employeeId };
+      const s = { ...times, date, departmentId, employeeId, actualHours: actual.get(employeeId) };
       v.windows = [[s.start, s.end]];
       v.templateIds = [template.id];
       x.baseline.push(s);
