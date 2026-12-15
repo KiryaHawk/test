@@ -22,7 +22,8 @@ class CheckTests(unittest.TestCase):
             ROOT / "scripts/check.py",
             ROOT / "README.md",
             ROOT / "AGENTS.md",
-            ROOT / "docs/workflow.md",
+            *ROOT.glob("docs/*.md"),
+            ROOT / "docs/map.html",
             ROOT / ".github/pull_request_template.md",
             *ROOT.glob(".agents/skills/*/SKILL.md"),
         ]
@@ -68,6 +69,11 @@ class CheckTests(unittest.TestCase):
         content = re.sub(r"^name:.*$", "name: wrong", content, count=1, flags=re.MULTILINE)
         path.write_text(content, encoding="utf-8")
         self.assert_failure("hackathon-deliver — name должен совпадать с именем папки")
+
+    def test_broken_knowledge_link(self):
+        with (self.root / "docs/knowledge.md").open("a", encoding="utf-8") as knowledge:
+            knowledge.write("\n[Broken](missing.md)\n")
+        self.assert_failure("docs/knowledge.md — проверь ссылку missing.md")
 
     def test_missing_required_skill(self):
         (self.root / SKILL).unlink()

@@ -10,12 +10,17 @@
 
 ## Как начать
 
+[Карта проекта](docs/map.html) · [Запуск в Cloud](docs/cloud.md) · [База знаний и граф](docs/knowledge.md)
+
+Для интерактивной карты открой `docs/map.html` из рабочей копии в браузере или скачай файл с GitHub. Карта работает без сервера. Статусы проверяй по ссылкам на план и GitHub.
+
 Открой [порядок работы](docs/workflow.md). Если доступен только репозиторий, там есть шаблон поручения и пример. Обычная база — `main`.
 
 ```sh
 git status --short --branch
 git log -1 --oneline
 python3 scripts/check.py
+python3 -m unittest discover -s tests -v
 ```
 
 Проверка требует только Python 3.9+ и работает без сети. Она проверяет структуру инструкций, ссылки на файлы и описание навыков. При ошибке команда указывает, что исправить.
@@ -24,6 +29,7 @@ python3 scripts/check.py
 
 | Этап | Навык | Результат |
 | --- | --- | --- |
+| Координация | [hackathon-coordinate](.agents/skills/hackathon-coordinate/SKILL.md) | Распределение, интеграция и итоговая демонстрация |
 | Подготовка | [hackathon-prepare](.agents/skills/hackathon-prepare/SKILL.md) | Поручение с границами и критериями |
 | Выполнение | [hackathon-deliver](.agents/skills/hackathon-deliver/SKILL.md) | Изменение, проверки и PR |
 | Приёмка | [hackathon-review](.agents/skills/hackathon-review/SKILL.md) | Вывод по каждому критерию для конкретной версии |

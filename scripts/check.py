@@ -7,7 +7,7 @@ from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / ".agents/skills"
-EXPECTED = {"hackathon-prepare", "hackathon-deliver", "hackathon-review"}
+EXPECTED = {"hackathon-coordinate", "hackathon-prepare", "hackathon-deliver", "hackathon-review"}
 LINK = re.compile(r"\]\(([^)\s]+)\)")
 errors = []
 
@@ -50,7 +50,7 @@ def check_skill(folder):
 
 def main():
     for name in ("README.md", "AGENTS.md", "docs/workflow.md",
-                 ".github/pull_request_template.md"):
+                 "docs/cloud.md", "docs/knowledge.md", ".github/pull_request_template.md"):
         path = ROOT / name
         content = read(path)
         check_links(path, content)
