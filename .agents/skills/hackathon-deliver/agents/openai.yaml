@@ -1,0 +1,4 @@
+interface:
+  display_name: "Хакатон · Выполнение задачи"
+  short_description: "Выполнить задачу HK и передать PR на проверку"
+  default_prompt: "Используй $hackathon-deliver для выполнения задачи HK из поручения и подготовки PR."
