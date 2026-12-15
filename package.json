@@ -1,0 +1,19 @@
+{
+  "name": "korona-wfm",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node wfm-node/server.mjs",
+    "test": "node --test wfm-node/test.mjs"
+  },
+  "dependencies": {
+    "esbuild": "0.27.7",
+    "lucide-react": "0.545.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "sax": "1.6.1"
+  }
+}

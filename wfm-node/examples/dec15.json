@@ -1,0 +1,162 @@
+{
+  "scenario": "Обезличенные времена смен из графика отдела А за 15.12.2026. Прогноз, AHT, занятость и разрешённые переносы заданы для контрольного примера.",
+  "date": "2026-12-15",
+  "department": "Отдел А",
+  "ahtSeconds": 288,
+  "occupancy": 0.8,
+  "slotMinutes": 30,
+  "hourSplit": [
+    0.5,
+    0.5
+  ],
+  "forecast": [
+    {
+      "hour": "08:00",
+      "calls": 40
+    },
+    {
+      "hour": "09:00",
+      "calls": 40
+    },
+    {
+      "hour": "10:00",
+      "calls": 80
+    },
+    {
+      "hour": "11:00",
+      "calls": 80
+    },
+    {
+      "hour": "12:00",
+      "calls": 60
+    },
+    {
+      "hour": "13:00",
+      "calls": 80
+    },
+    {
+      "hour": "14:00",
+      "calls": 80
+    },
+    {
+      "hour": "15:00",
+      "calls": 80
+    },
+    {
+      "hour": "16:00",
+      "calls": 90
+    },
+    {
+      "hour": "17:00",
+      "calls": 60
+    },
+    {
+      "hour": "18:00",
+      "calls": 60
+    }
+  ],
+  "rules": {
+    "keepImportedShiftBounds": true,
+    "breakDurationMinutes": 60,
+    "allowedBreakStartsByShiftStart": {
+      "08:00": [
+        "12:00"
+      ],
+      "10:00": [
+        "13:00",
+        "14:00",
+        "15:00"
+      ]
+    }
+  },
+  "baseline": [
+    {
+      "employeeId": "op01",
+      "start": "08:00",
+      "end": "17:00",
+      "breakStart": "12:00",
+      "breakEnd": "13:00"
+    },
+    {
+      "employeeId": "op02",
+      "start": "08:00",
+      "end": "17:00",
+      "breakStart": "12:00",
+      "breakEnd": "13:00"
+    },
+    {
+      "employeeId": "op03",
+      "start": "10:00",
+      "end": "19:00",
+      "breakStart": "14:00",
+      "breakEnd": "15:00"
+    },
+    {
+      "employeeId": "op04",
+      "start": "10:00",
+      "end": "19:00",
+      "breakStart": "14:00",
+      "breakEnd": "15:00"
+    },
+    {
+      "employeeId": "op05",
+      "start": "08:00",
+      "end": "17:00",
+      "breakStart": "12:00",
+      "breakEnd": "13:00"
+    },
+    {
+      "employeeId": "op06",
+      "start": "10:00",
+      "end": "19:00",
+      "breakStart": "14:00",
+      "breakEnd": "15:00"
+    },
+    {
+      "employeeId": "op07",
+      "start": "10:00",
+      "end": "19:00",
+      "breakStart": "14:00",
+      "breakEnd": "15:00"
+    },
+    {
+      "employeeId": "op08",
+      "start": "10:00",
+      "end": "19:00",
+      "breakStart": "14:00",
+      "breakEnd": "15:00"
+    },
+    {
+      "employeeId": "op09",
+      "start": "10:00",
+      "end": "19:00",
+      "breakStart": "14:00",
+      "breakEnd": "15:00"
+    },
+    {
+      "employeeId": "op10",
+      "start": "08:00",
+      "end": "17:00",
+      "breakStart": "12:00",
+      "breakEnd": "13:00"
+    }
+  ],
+  "roster": [
+    "off",
+    "off",
+    "off",
+    "off",
+    "off",
+    "off",
+    "off",
+    "off",
+    "off",
+    "off",
+    "off",
+    "vacation",
+    "sick",
+    "unknown",
+    "unknown"
+  ],
+  "dailyNeed": 12
+}
