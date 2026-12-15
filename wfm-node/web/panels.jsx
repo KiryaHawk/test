@@ -1,27 +1,57 @@
 import React, { useState } from 'react';
-import { ChevronRight } from 'lucide-react';
+import { Search } from 'lucide-react';
 import { fmt, clock, slot, slots, dateStr, daysFor, match, dayView, who, statuses, pct } from './model.js';
 const signed = (n) => (n == null ? '—' : (n > 0 ? '+' : '') + fmt(n));
-export function Calendar({ mode, date, dep, x, result, go, edit }) {
+export function Calendar({ mode, date, dep, x, result, go, edit, query, search }) {
   const ds = daysFor(date, mode).filter((d) => mode !== 'Месяц' || d.slice(0, 7) === date.slice(0, 7));
   const [all, setAll] = useState(false);
+  const month = mode === 'Месяц';
+  const [working, toggleWorking] = useState(false);
+  const [expanded, expand] = useState(false);
   const departments = x.departments.filter((d) => all || d.id === dep);
+  const shifts = [...x.baseline, ...(result?.shifts || [])].filter(
+    (s) => ds.includes(s.date) && (all || s.departmentId === dep),
+  );
+  const min = shifts.reduce((n, s) => Math.min(n, slot(s.start)), 16);
+  const max = shifts.reduce((n, s) => Math.max(n, slot(s.end)), 40);
+  const tenth = (t) => (100 * (slot(t) - min)) / (max - min) + '%';
+  const visible = (e) => e.name.toLowerCase().includes(query.toLowerCase().trim());
+  const brief = (t) => (t.endsWith(':00') ? t.slice(0, 2) : t.replace(':', ''));
+
   return (
-    <section className="board">
+    <section className={'board roster ' + (month ? 'monthly ' : '') + (expanded ? 'detail' : 'dense')}>
       <div className="toolbar">
         <h2>
           {mode === 'Месяц'
             ? dateStr(date, { month: 'long', year: 'numeric' })
-            : 'Неделя с ' + dateStr(ds[0])}
+            : ds[0].slice(8) +
+              '.' +
+              ds[0].slice(5, 7) +
+              ' — ' +
+              dateStr(ds.at(-1), { day: 'numeric', month: 'long' })}
         </h2>
-        <label className="check">
-          <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} />
-          Все отделы
-        </label>
+        <div className="flex wrap">
+          <div className="search">
+            <Search />
+            <input placeholder="Найти сотрудника" value={query} onChange={(e) => search(e.target.value)} />
+          </div>
+          <label className="check">
+            <input type="checkbox" checked={working} onChange={() => toggleWorking(!working)} /> Со сменой
+          </label>
+          {!month && (
+            <label className="check">
+              <input type="checkbox" checked={expanded} onChange={() => expand(!expanded)} /> Перерывы
+            </label>
+          )}
+          <label className="check">
+            <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} />
+            Все отделы
+          </label>
+        </div>
       </div>
       <div className="legend">
-        <span>Р · Смена</span>
-        <span>Перерыв</span>
+        <span>{month ? 'Смена · начало / конец' : 'Смены · ' + clock(min) + '–' + clock(max)}</span>
+        <span hidden={month}>Перерыв</span>
         <span>Дефицит</span>
         <span>В · Выходной</span>
         <span>ОТ · Отпуск</span>
@@ -38,7 +68,8 @@ export function Calendar({ mode, date, dep, x, result, go, edit }) {
                   <button onClick={() => go(d)}>
                     <span>{dateStr(d, { weekday: 'short' })}</span>
                     <b>
-                      {d.slice(8)}.{d.slice(5, 7)}
+                      {d.slice(8)}
+                      {!month && '.' + d.slice(5, 7)}
                     </b>
                   </button>
                 </th>
@@ -48,6 +79,10 @@ export function Calendar({ mode, date, dep, x, result, go, edit }) {
           <tbody>
             {departments.map((d) => {
               const days = ds.map((dt) => dayView(x, result, dt, d.id));
+              const people = days[0].people.filter(
+                (e) =>
+                  visible(e) && (!working || days.some((v) => v.shifts.some((s) => s.employeeId === e.id))),
+              );
               return (
                 <React.Fragment key={d.id}>
                   <tr className="depRow">
@@ -57,72 +92,129 @@ export function Calendar({ mode, date, dep, x, result, go, edit }) {
                     </td>
                     {days.map((v, i) => (
                       <td key={ds[i]}>
-                        <button onClick={() => go(ds[i], d.id)} className={v.delta < 0 ? 'negative' : ''}>
-                          {v.scheduled} / {fmt(v.norm)} {v.delta != null && '(' + signed(v.delta) + ')'}
-                          {v.missing > 0 && <small>Нет данных · {v.missing}</small>}
-                        </button>
-                      </td>
-                    ))}
-                  </tr>
-                  <tr>
-                    <td>
-                      Баланс на линии<small>Нехватка / избыток, ч</small>
-                    </td>
-                    {days.map((v, i) => (
-                      <td key={ds[i]}>
                         <button
                           onClick={() => go(ds[i], d.id)}
-                          className={v.loss ? 'negative' : v.loss === 0 ? 'ok' : ''}
+                          title={v.missing ? 'Нет записей у ' + v.missing + ' чел.' : 'Выходы за день'}
+                          className={v.delta < 0 ? 'negative' : ''}
                         >
-                          {v.loss === null ? (
-                            '—'
-                          ) : (
-                            <span>
-                              {v.loss ? '−' + fmt(v.loss) : '0'} /{' '}
-                              <b style={{ color: '#175cbb' }}>
-                                +{fmt(v.coverage.reduce((s, c) => s + c.surplus, 0) / 2)}
-                              </b>
-                            </span>
-                          )}
-                          {v.list.some((t) => t.inside.length && !t.onLine) && (
-                            <small className="bad">Все на перерыве</small>
-                          )}
+                          {month ? v.scheduled + '/' + fmt(v.norm) : v.scheduled + ' / ' + fmt(v.norm)}
+                          {!month && v.delta != null && v.delta !== 0 && <strong>{signed(v.delta)}</strong>}
                         </button>
                       </td>
                     ))}
                   </tr>
-                  {days[0].people.map((e) => (
+                  {!month && (
+                    <tr>
+                      <td>
+                        Баланс на линии<small>Нехватка / избыток, ч</small>
+                      </td>
+                      {days.map((v, i) => (
+                        <td key={ds[i]}>
+                          <button
+                            onClick={() => go(ds[i], d.id)}
+                            className={v.loss ? 'negative' : v.loss === 0 ? 'ok' : ''}
+                          >
+                            {v.loss === null ? (
+                              '—'
+                            ) : (
+                              <span>
+                                {v.loss ? '−' + fmt(v.loss) : '0'} /{' '}
+                                <b style={{ color: '#175cbb' }}>
+                                  +{fmt(v.coverage.reduce((s, c) => s + c.surplus, 0) / 2)}
+                                </b>
+                              </span>
+                            )}
+                            {v.list.some((t) => t.inside.length && !t.onLine) && (
+                              <small className="bad">Все на перерыве</small>
+                            )}
+                          </button>
+                        </td>
+                      ))}
+                    </tr>
+                  )}
+                  {!people.length && (
+                    <tr>
+                      <td colSpan={ds.length + 1}>По фильтру никого нет</td>
+                    </tr>
+                  )}
+                  {people.map((e) => (
                     <tr key={e.id}>
                       <td title={e.name}>
-                        <span className="staffIcon">{e.name.slice(0, 1)}</span>
+                        <span className="staffIcon">
+                          {/^Оператор /.test(e.name)
+                            ? e.name.split(' ')[1].slice(-2)
+                            : e.name
+                                .split(/\s+/)
+                                .slice(0, 2)
+                                .map((n) => n[0])
+                                .join('')}
+                        </span>
                         {e.name}
                       </td>
                       {days.map((v, i) => {
                         const s = v.shifts.find((s) => s.employeeId === e.id),
                           a = v.avail.get(e.id)?.status || 'unknown';
                         return (
-                          <td key={ds[i]}>
+                          <td key={ds[i]} className={ds[i] === date ? 'selectedDay' : ''}>
                             <button
-                              title={e.name + ' · ' + ds[i] + ' · ' + statuses[a]}
+                              title={
+                                e.name +
+                                ' · ' +
+                                ds[i] +
+                                ' · ' +
+                                (s
+                                  ? s.start +
+                                    '–' +
+                                    s.end +
+                                    ' · перерыв ' +
+                                    s.breakStart +
+                                    '–' +
+                                    s.breakEnd +
+                                    ' · ' +
+                                    fmt(
+                                      (slot(s.end) - slot(s.start) - slot(s.breakEnd) + slot(s.breakStart)) /
+                                        2,
+                                    ) +
+                                    ' ч'
+                                  : a === 'available'
+                                    ? 'Без назначения'
+                                    : statuses[a])
+                              }
                               className={'week ' + (s ? 'work' : a)}
                               onClick={() => edit(ds[i], d.id, e)}
                             >
                               {s ? (
-                                <>
-                                  {s.start}–{s.end}
-                                  <small>
-                                    {fmt(
-                                      (slot(s.end) - slot(s.start) - slot(s.breakEnd) + slot(s.breakStart)) /
-                                        2,
-                                    )}{' '}
-                                    ч
-                                  </small>
-                                </>
+                                month ? (
+                                  <>
+                                    {brief(s.start)}
+                                    <small>{brief(s.end)}</small>
+                                  </>
+                                ) : (
+                                  <>
+                                    {s.start}–{s.end}
+                                    <i
+                                      className="miniShift"
+                                      aria-hidden="true"
+                                      style={{
+                                        '--begin': tenth(s.start),
+                                        '--stop': tenth(s.breakStart),
+                                        '--resume': tenth(s.breakEnd),
+                                        '--end': tenth(s.end),
+                                      }}
+                                    />
+                                    {expanded && (
+                                      <small>
+                                        Пауза {s.breakStart}–{s.breakEnd}
+                                      </small>
+                                    )}
+                                  </>
+                                )
+                              ) : month ? (
+                                { available: '—', unknown: '?', sick: 'Б', vacation: 'ОТ', off: 'В' }[a]
+                              ) : a === 'available' ? (
+                                'Без смены'
                               ) : (
-                                <>
-                                  {{ available: '—', unknown: '?', sick: 'Б', vacation: 'ОТ', off: 'В' }[a]}
-                                  <small>{a === 'available' ? 'Не назначен' : statuses[a]}</small>
-                                </>
+                                statuses[a]
                               )}
                             </button>
                           </td>

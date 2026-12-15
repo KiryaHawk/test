@@ -1,15 +1,17 @@
 @echo off
 setlocal
 cd /d "%~dp0" || exit /b 1
-node wfm-node/update.mjs
+if not exist ".git" (
+  echo This is a ZIP copy. Run CONNECT-GIT.cmd once, or download the next ZIP.
+  goto failed
+)
+node wfm-node\update.mjs
 if errorlevel 1 goto failed
-call npm.cmd ci --no-audit --no-fund
-if errorlevel 1 goto failed
-call npm.cmd test
+node --test wfm-node\offline.test.mjs
 if errorlevel 1 goto failed
 call start.cmd
 exit /b %errorlevel%
 :failed
-echo Update stopped. See docs/WFM-SETUP.md
+echo Update stopped. No local changes have been discarded. See docs/WFM-SETUP.md
 pause
 exit /b 1

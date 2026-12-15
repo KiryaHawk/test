@@ -7,7 +7,9 @@
   },
   "scripts": {
     "start": "node wfm-node/server.mjs",
-    "test": "node --test wfm-node/test.mjs"
+    "test": "node --test wfm-node/test.mjs",
+    "build:offline": "node wfm-node/build-offline.mjs",
+    "offline": "node wfm-node/ritm.mjs"
   },
   "dependencies": {
     "esbuild": "0.27.7",

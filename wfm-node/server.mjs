@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { createElement as h } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { build } from 'esbuild';
+import { js } from './client.mjs';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -10,16 +10,6 @@ import { calculate, validate, check } from './engine.mjs';
 import { example, readExcel, withWeek } from './import.mjs';
 
 const read = (path) => readFile(new URL(path, import.meta.url));
-const js = (
-  await build({
-    entryPoints: [fileURLToPath(new URL('./web/app.jsx', import.meta.url))],
-    bundle: true,
-    jsx: 'automatic',
-    write: false,
-    minify: true,
-    define: { 'process.env.NODE_ENV': '"production"' },
-  })
-).outputFiles[0].text;
 function documentView() {
   return (
     '<!doctype html>' +
@@ -33,6 +23,7 @@ function documentView() {
           h('meta', { charSet: 'utf-8' }),
           h('meta', { name: 'viewport', content: 'width=device-width, initial-scale=1' }),
           h('title', null, 'Ритм · Планирование смен'),
+          h('link', { rel: 'stylesheet', href: '/fonts.css' }),
           h('link', { rel: 'stylesheet', href: '/app.css' }),
         ),
         h('body', null, h('div', { id: 'root' }), h('script', { src: '/app.js', type: 'module' })),
@@ -48,7 +39,7 @@ export function serve() {
         'Cache-Control': 'no-store',
         'X-Content-Type-Options': 'nosniff',
         'Content-Security-Policy':
-          "default-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+          "default-src 'self'; font-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'",
       });
       res.end(type === 'application/json' ? JSON.stringify(data) : data);
     }
@@ -63,6 +54,7 @@ export function serve() {
         if (pathname === '/') return send(200, documentView(), 'text/html');
         if (pathname === '/app.js') return send(200, js, 'text/javascript');
         if (pathname === '/demo.csv') return send(200, await read('examples/demo_forecast.csv'), 'text/csv');
+        if (pathname === '/fonts.css') return send(200, await read('web/fonts.css'), 'text/css');
         if (pathname === '/app.css') return send(200, await read('web/app.css'), 'text/css');
         if (pathname === '/api/example') {
           const file = searchParams.get('case') === 'auto' ? 'auto' : 'dec15';

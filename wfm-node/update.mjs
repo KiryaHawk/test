@@ -11,7 +11,7 @@ const stop = (message) => {
 try {
   if (!existsSync('.git')) stop('This is not a Git clone. See docs/WFM-SETUP.md.');
   const branch = git('branch', '--show-current');
-  if (!['codex/hk-012-node-mvp', 'main'].includes(branch)) stop('Unexpected branch. Update stopped.');
+  if (!['codex/hk-013-offline-ui', 'main'].includes(branch)) stop('Unexpected branch. Update stopped.');
   if (
     ![
       'https://github.com/KiryaHawk/test.git',

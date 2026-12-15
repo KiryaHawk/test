@@ -4,7 +4,11 @@ import {
   CalendarDays,
   Users,
   ChartNoAxesCombined,
-  Database,
+  Activity,
+  PencilLine,
+  Maximize2,
+  Minimize2,
+  Headset,
   ChevronLeft,
   ChevronRight,
   Download,
@@ -31,6 +35,7 @@ import {
   Search,
   Undo2,
 } from 'lucide-react';
+import { Quick, shiftChoices, manualPlan } from './quick.jsx';
 import { Calendar, Analytics, Compare } from './panels.jsx';
 import {
   allowMotion,
@@ -101,7 +106,7 @@ function Dialog({ title, close, children, error }) {
     </dialog>
   );
 }
-function Metric({ icon: Icon, label, value, hint, tone = '' }) {
+function Metric({ icon: Icon, label, value, hint, tone = '', trend, percent }) {
   return (
     <div className={'metric ' + tone}>
       <div className="flex">
@@ -112,11 +117,24 @@ function Metric({ icon: Icon, label, value, hint, tone = '' }) {
       </div>
       <b>{value}</b>
       <small>{hint}</small>
+      {!!trend?.length && (
+        <div aria-hidden="true" className="trend">
+          {trend.map((h, i) => (
+            <i key={i} style={{ height: Math.max(4, (h * 100) / Math.max(1, ...trend)) + '%' }} />
+          ))}
+        </div>
+      )}
+      {percent != null && (
+        <div className="arc" aria-hidden="true" style={{ '--value': percent + '%' }}>
+          {percent === 100 ? <Check /> : <Activity />}
+        </div>
+      )}
     </div>
   );
 }
-function Day({ view: v, date, x, open, dep, base }) {
-  const [query, search] = useState('');
+function Day({ view: v, date, x, open, dep, base, query, search, editCell }) {
+  const [working, toggleWorking] = useState(false);
+  const [chart, toggleChart] = useState(false);
   const total = v.list.length,
     style = { '--tick': 200 / total + '%', gridTemplateColumns: 'repeat(' + total + ',minmax(24px, 1fr))' };
   const max = Math.max(1, ...v.list.flatMap((t) => [t.required || 0, t.onLine]));
@@ -132,6 +150,13 @@ function Day({ view: v, date, x, open, dep, base }) {
             <Search />
             <input placeholder="Найти сотрудника" value={query} onChange={(e) => search(e.target.value)} />
           </div>
+          <label className="check">
+            <input type="checkbox" checked={working} onChange={() => toggleWorking(!working)} /> Со сменой
+          </label>
+          <button aria-pressed={chart} onClick={() => toggleChart(!chart)}>
+            <ChartNoAxesCombined />
+            {chart ? 'Скрыть график' : 'Диаграмма'}
+          </button>
           <button onClick={() => open('group')}>
             <SlidersHorizontal />
             Правка отдела
@@ -146,7 +171,7 @@ function Day({ view: v, date, x, open, dep, base }) {
         <span>Отпуск</span>
         <span>Больничный</span>
       </div>
-      <div className="scroller">
+      <div className="scroller dayScroll">
         <div className="timeline" style={{ minWidth: 213 + total * 29 }}>
           <div className="line axis">
             <div>Время · 30 мин</div>
@@ -161,24 +186,26 @@ function Day({ view: v, date, x, open, dep, base }) {
               ))}
             </div>
           </div>
-          <div className="line bars">
-            <div>
-              Покрытие<small>На линии / нужно</small>
+          {chart && (
+            <div className="line bars">
+              <div>
+                Покрытие<small>На линии / нужно</small>
+              </div>
+              <div style={style}>
+                {v.list.map((c) => (
+                  <button
+                    key={c.start}
+                    className={c.deficit ? 'red' : ''}
+                    title={c.start + ' · ' + c.onLine + ' из ' + fmt(c.required)}
+                    onClick={() => open('slot', c)}
+                  >
+                    <i style={{ height: (c.onLine * 55) / max + 'px' }} />
+                    {c.required != null && <em style={{ bottom: 7 + (c.required * 55) / max }} />}
+                  </button>
+                ))}
+              </div>
             </div>
-            <div style={style}>
-              {v.list.map((c) => (
-                <button
-                  key={c.start}
-                  className={c.deficit ? 'red' : ''}
-                  title={c.start + ' · ' + c.onLine + ' из ' + fmt(c.required)}
-                  onClick={() => open('slot', c)}
-                >
-                  <i style={{ height: (c.onLine * 55) / max + 'px' }} />
-                  {c.required != null && <em style={{ bottom: 7 + (c.required * 55) / max }} />}
-                </button>
-              ))}
-            </div>
-          </div>
+          )}
           {['required', 'onLine', 'deficit', 'surplus'].map((k, i) => (
             <div className={'line counts k' + i} key={k}>
               <div>{['Потребность', 'На линии', 'Дефицит', 'Избыток'][i]}</div>
@@ -191,7 +218,7 @@ function Day({ view: v, date, x, open, dep, base }) {
                     }
                     onClick={() => open('slot', c)}
                   >
-                    {fmt(c[k])}
+                    {(k === 'surplus' || k === 'deficit') && c[k] === 0 ? '' : fmt(c[k])}
                   </button>
                 ))}
               </div>
@@ -213,7 +240,11 @@ function Day({ view: v, date, x, open, dep, base }) {
             </div>
           )}
           {v.people
-            .filter((e) => e.name.toLowerCase().includes(query.toLowerCase()))
+            .filter(
+              (e) =>
+                e.name.toLowerCase().includes(query.toLowerCase().trim()) &&
+                (!working || v.shifts.some((s) => s.employeeId === e.id)),
+            )
             .map((e, i) => {
               const s = v.shifts.find((s) => s.employeeId === e.id),
                 a = v.avail.get(e.id),
@@ -221,7 +252,7 @@ function Day({ view: v, date, x, open, dep, base }) {
               const status = a?.status || 'unknown';
               return (
                 <div className="line person" key={e.id}>
-                  <button onClick={() => open('shift', e)} title={e.name}>
+                  <button onClick={() => editCell(date, dep, e)} title={e.name}>
                     <span className={'avatar a' + (i % 4)}>
                       {e.name
                         .split(' ')
@@ -233,7 +264,7 @@ function Day({ view: v, date, x, open, dep, base }) {
                       {e.name}
                       <small>
                         {s
-                          ? s.start + ' – ' + s.end
+                          ? 'Перерыв ' + s.breakStart + ' – ' + s.breakEnd
                           : status === 'available'
                             ? 'Без назначения'
                             : statuses[status]}
@@ -242,10 +273,16 @@ function Day({ view: v, date, x, open, dep, base }) {
                     {pin && <LockKeyhole />}
                   </button>
                   <div style={style} className="tracks">
+                    {v.list.map((t, i) =>
+                      t.deficit > 0 ? (
+                        <i className="riskBand" key={t.start} style={{ gridColumn: i + 1, gridRow: 1 }} />
+                      ) : null,
+                    )}
                     {s ? (
                       <button
                         className="work"
                         style={{
+                          gridRow: 1,
                           gridColumn:
                             slot(s.start) -
                             slot(v.list[0].start) +
@@ -253,7 +290,7 @@ function Day({ view: v, date, x, open, dep, base }) {
                             ' / span ' +
                             (slot(s.end) - slot(s.start)),
                         }}
-                        onClick={() => open('shift', e)}
+                        onClick={() => editCell(date, dep, e)}
                         title={'Перерыв ' + s.breakStart + '–' + s.breakEnd}
                       >
                         <span
@@ -266,13 +303,13 @@ function Day({ view: v, date, x, open, dep, base }) {
                                 (slot(s.end) - slot(s.start)) +
                               '%',
                           }}
-                        />
-                        <b>
-                          {s.start} – {s.end}
-                        </b>
+                        >
+                          {slot(s.breakEnd) - slot(s.breakStart) >= 2 ? s.breakStart : ''}
+                        </span>
+                        <b>{slot(s.breakStart) - slot(s.start) > 2 ? s.start + ' – ' + s.end : ''}</b>
                       </button>
                     ) : (
-                      <button className={'absent ' + status} onClick={() => open('shift', e)}>
+                      <button className={'absent ' + status} onClick={() => editCell(date, dep, e)}>
                         {status === 'available' ? 'Без назначения' : statuses[status]}
                       </button>
                     )}
@@ -729,6 +766,15 @@ function PersonEditor({ x, dep, employee, apply }) {
 }
 
 function App() {
+  const [brush, select] = useState(null);
+  const [undo, setUndo] = useState(null);
+  const [focus, setFocus] = useState(false);
+  const [query, search] = useState('');
+  const [compact, collapse] = useState(false);
+  useEffect(() => {
+    document.body.classList.toggle('compact-nav', compact);
+    return () => document.body.classList.remove('compact-nav');
+  }, [compact]);
   const [x, setX] = useState(null),
     [source, setSource] = useState(''),
     [original, store] = useState(null);
@@ -739,6 +785,24 @@ function App() {
     [dep, P] = useState('A'),
     [tab, T] = useState('Календарь'),
     [mode, M] = useState('День');
+  useEffect(() => {
+    select(null);
+  }, [tab, dep, mode]);
+  useEffect(() => {
+    const on = focus && tab === 'Календарь';
+    document.body.classList.toggle('only-roster', on);
+    function escape(e) {
+      if (e.key === 'Escape' && !document.querySelector('dialog[open]')) {
+        if (brush) select(null);
+        else setFocus(false);
+      }
+    }
+    window.addEventListener('keydown', escape);
+    return () => {
+      window.removeEventListener('keydown', escape);
+      document.body.classList.remove('only-roster');
+    };
+  }, [focus, tab, brush]);
   const [dialog, show] = useState(null),
     [error, fail] = useState(''),
     [busy, wait] = useState(false),
@@ -789,6 +853,10 @@ function App() {
       r = await api('calculate', supplied);
     }
     setDraft(false);
+    setUndo(null);
+    select(null);
+    search('');
+    setFocus(false);
     setX(data);
     store({ data, name, issues });
     setSource(name);
@@ -830,6 +898,7 @@ function App() {
     run(async () => {
       next.inputRevision = x.inputRevision + 1;
       await api('validate', next);
+      setUndo(null);
       if (manual && result && !dirty && result.shifts.some((s) => who(s, date, manual.id))) {
         const subset = new Set(next.horizons.map((h) => JSON.stringify([h.date, h.departmentId])));
         const untouched = next.baseline.filter((s) => !subset.has(JSON.stringify([s.date, s.departmentId])));
@@ -862,6 +931,8 @@ function App() {
   function calculate() {
     run(async () => {
       const r = await api('calculate', x);
+      setUndo(null);
+      select(null);
       setResult(r);
       if (!base) setBase(r);
       mark(false);
@@ -925,6 +996,83 @@ function App() {
   const problem =
     v.list.find((t) => t.deficit === v.peak && t.deficit > 0) ||
     v.list.find((t) => !t.onLine && t.inside.length);
+  function editCell(day, departmentId, e) {
+    if (!brush || brush.status === 'pick') {
+      D(day);
+      P(departmentId);
+      open('shift', e);
+      return;
+    }
+    if (departmentId !== dep && brush.times) {
+      fail('Выберите отдел сотрудника для смены шаблона.');
+      return;
+    }
+    const availability = x.availability.find((a) => who(a, day, e.id));
+    if (
+      brush.times &&
+      availability &&
+      availability.status !== 'available' &&
+      !window.confirm(
+        e.name +
+          ' · ' +
+          day +
+          ' · ' +
+          statuses[availability.status] +
+          '. Заменить статус и назначить смену ' +
+          brush.label +
+          '?',
+      )
+    )
+      return;
+    if (
+      brush.times &&
+      availability?.status === 'available' &&
+      !availability.windows.some(([start, end]) => start <= brush.times.start && end >= brush.times.end) &&
+      !window.confirm(
+        e.name +
+          ' · ' +
+          day +
+          ' · текущая доступность не включает новую смену. Заменить окно на ' +
+          brush.label +
+          '?',
+      )
+    )
+      return;
+    run(async () => {
+      const y = clone(x);
+      applyShift(y, [e.id], day, departmentId, brush.status, brush.times, true);
+      y.inputRevision++;
+      await api('validate', y);
+      const next = r ? await api('calculate', manualPlan(y, r, day, e.id)) : null;
+      setUndo({ x, r: result, dirty, day: date, dep });
+      setX(y);
+      setResult(next);
+      mark(dirty);
+      D(day);
+      P(departmentId);
+      tell(
+        e.name +
+          ' · ' +
+          day.slice(8) +
+          '.' +
+          day.slice(5, 7) +
+          ' · ' +
+          brush.label +
+          (next ? ' · Покрытие обновлено' : ' · Сохранено'),
+      );
+    });
+  }
+  function revert() {
+    if (!undo || busy) return;
+    setX(undo.x);
+    setResult(undo.r);
+    mark(undo.dirty);
+    D(undo.day);
+    P(undo.dep);
+    setUndo(null);
+    fail('');
+    tell('Последняя правка отменена.');
+  }
   function go(d, k) {
     if (k) P(k);
     D(d);
@@ -973,26 +1121,37 @@ function App() {
       <header className="top">
         <div className="shell">
           <div className="brand">
-            <div className="mark">
-              <i />
-              <i />
-              <i />
+            <div className="pulse">
+              <Activity />
             </div>
             <span>
-              Ритм<small>WFM Planner</small>
+              РИТМ<small>WFM</small>
             </span>
+            <button
+              type="button"
+              className="collapse"
+              aria-label={compact ? 'Развернуть меню' : 'Свернуть меню'}
+              aria-expanded={!compact}
+              onClick={() => collapse(!compact)}
+            >
+              {compact ? <ChevronRight /> : <ChevronLeft />}
+            </button>
           </div>
           <div className="crumb">
+            <Headset />
+            <div>
+              <small>Контакт-центр</small>Взыскание
+            </div>
             <span className={demoLabel ? 'demoLabel' : 'localLabel'}>{demoLabel ? 'Демо' : 'Локально'}</span>
-            <span>Взыскание</span>
-            <ChevronRight />
-            {tab}
           </div>
-          <nav>
+          <nav aria-label="Основное меню">
             <small>Рабочее пространство</small>
             {tabs.map(([name, I]) => (
               <button
                 key={name}
+                title={name}
+                aria-label={name}
+                aria-current={tab === name ? 'page' : undefined}
                 className={tab === name ? 'active' : ''}
                 onClick={() => {
                   if (name !== tab && !leave()) return;
@@ -1002,11 +1161,37 @@ function App() {
                 }}
               >
                 <I />
-                {name}
+                <span>{name}</span>
               </button>
             ))}
+            {tab === 'Календарь' && v.loss > 0 && (
+              <div className="hotspots">
+                <small>Нехватка на линии</small>
+                {v.list
+                  .filter((t) => t.deficit > 0)
+                  .slice(0, 4)
+                  .map((t) => (
+                    <button
+                      key={t.start}
+                      onClick={() => {
+                        M('День');
+                        open('slot', t);
+                      }}
+                    >
+                      {t.start}–{t.end} <strong>−{t.deficit}</strong>
+                    </button>
+                  ))}
+                {v.list.filter((t) => t.deficit > 0).length > 4 && (
+                  <button onClick={() => T('Аналитика')}>
+                    Все интервалы <ArrowRight />
+                  </button>
+                )}
+              </div>
+            )}
             <div className="role">
-              <span className="avatar">С</span>
+              <span className="avatar">
+                <UserRound />
+              </span>
               <div>
                 Супервизор<small>Локальная сессия</small>
               </div>
@@ -1048,7 +1233,7 @@ function App() {
           </div>
         </div>
         {error && !dialog && (
-          <div role="alert" className="error">
+          <div role="alert" className={'error ' + (brush ? 'editMessage' : '')}>
             {error} · Изменение не применено.
           </div>
         )}
@@ -1056,7 +1241,7 @@ function App() {
           <div className="note">Условия изменены. Сохраните их и пересчитайте график перед экспортом.</div>
         )}
         {message && (
-          <div className="note flex">
+          <div className={'note flex ' + (brush ? 'editMessage' : '')}>
             {message}
             <button className="icon" onClick={() => tell('')}>
               <X />
@@ -1094,13 +1279,31 @@ function App() {
               </select>
             </label>
             {tab === 'Календарь' && (
-              <div className="segments">
-                {['Месяц', 'Неделя', 'День'].map((k) => (
-                  <button key={k} className={k === mode ? 'chosen' : ''} onClick={() => M(k)}>
-                    {k}
-                  </button>
-                ))}
-              </div>
+              <>
+                <button
+                  className="rosterButton"
+                  aria-pressed={!!brush}
+                  onClick={() => {
+                    select(brush ? null : { status: 'pick' });
+                    tell('');
+                    fail('');
+                  }}
+                >
+                  {brush ? <X /> : <PencilLine />}
+                  {brush ? 'Готово' : 'Быстрая правка'}
+                </button>
+                <button className="rosterButton" aria-pressed={focus} onClick={() => setFocus(!focus)}>
+                  {focus ? <Minimize2 /> : <Maximize2 />}
+                  {focus ? 'Вернуть сводку' : 'Только график'}
+                </button>
+                <div className="segments">
+                  {['Месяц', 'Неделя', 'День'].map((k) => (
+                    <button key={k} className={k === mode ? 'chosen' : ''} onClick={() => M(k)}>
+                      {k}
+                    </button>
+                  ))}
+                </div>
+              </>
             )}
           </div>
         )}
@@ -1108,6 +1311,7 @@ function App() {
           <>
             <div className="metrics">
               <Metric
+                trend={v.coverage.map((c) => c.required)}
                 icon={Target}
                 label="Пик потребности"
                 value={v.coverage.length ? Math.max(...v.coverage.map((c) => c.required)) + ' чел.' : '—'}
@@ -1127,6 +1331,7 @@ function App() {
                 }
               />
               <Metric
+                percent={percent}
                 icon={ChartNoAxesCombined}
                 label="Покрытие нагрузки"
                 value={v.coverage.length ? pct(percent) : '—'}
@@ -1171,12 +1376,22 @@ function App() {
                   {warnings.length ? ' · ' + warnings.length + ' замечаний' : ''}
                 </button>
               </div>
+              {focus && (
+                <div className="flex wrap">
+                  {exports}
+                  {has && (
+                    <button disabled={busy} onClick={calculate}>
+                      Пересчитать
+                    </button>
+                  )}
+                </div>
+              )}
               <button className="plain teal" onClick={() => open('compare')} disabled={!r || !base}>
                 <History />
                 Сравнить с базой
               </button>
             </div>
-            {problem && (
+            {problem && !brush && (
               <button
                 className="notice"
                 onClick={() => (mode === 'День' ? open('slot', problem) : M('День'))}
@@ -1190,7 +1405,7 @@ function App() {
                 <ArrowRight />
               </button>
             )}
-            {!has && (
+            {!has && !brush && (
               <div className="note">
                 Для этого отдела и дня нет прогноза. Показаны исходные смены.{' '}
                 <button className="plain teal" onClick={() => T('Планирование')}>
@@ -1198,9 +1413,24 @@ function App() {
                 </button>
               </div>
             )}
+            <Quick
+              brush={brush}
+              select={(b) => {
+                select(b);
+                tell('');
+                fail('');
+              }}
+              templates={shiftChoices(x, dep)}
+              undo={undo}
+              onUndo={revert}
+              busy={busy}
+            />
             {mode === 'День' ? (
               <Day
+                query={query}
+                search={search}
                 view={v}
+                editCell={editCell}
                 date={date}
                 x={x}
                 dep={dep}
@@ -1208,15 +1438,7 @@ function App() {
                 base={aligned && base?.calculationId !== r.calculationId ? base : null}
               />
             ) : (
-              <Calendar
-                {...{ date, dep, x, mode, go }}
-                result={r}
-                edit={(d, k, e) => {
-                  D(d);
-                  P(k);
-                  open('shift', e);
-                }}
-              />
+              <Calendar {...{ date, dep, x, mode, go, query, search }} result={r} edit={editCell} />
             )}
           </>
         )}
@@ -1372,6 +1594,7 @@ function App() {
                 className="primary"
                 onClick={() => {
                   setDraft(false);
+                  setUndo(null);
                   setX(c.y);
                   D(c.y.horizons[0].date);
                   P(c.y.horizons[0].departmentId);
