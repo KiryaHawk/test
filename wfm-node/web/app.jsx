@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
+  Sun,
+  Moon,
   CalendarDays,
   Users,
   ChartNoAxesCombined,
@@ -36,7 +38,7 @@ import {
   Undo2,
 } from 'lucide-react';
 import { Quick, shiftChoices, manualPlan } from './quick.jsx';
-import { Calendar, Analytics, Compare } from './panels.jsx';
+import { Calendar, Analytics, Compare, ViewOptions } from './panels.jsx';
 import {
   allowMotion,
   forecastInput,
@@ -60,6 +62,7 @@ import {
   mergeStaff,
   applyShift,
   dayView,
+  selectionSummary,
 } from './model.js';
 
 const clone = structuredClone;
@@ -71,7 +74,7 @@ const tabs = [
   ['Аналитика', ChartNoAxesCombined],
 ];
 const fullName = (x, id) => x.employees.find((e) => e.id === id)?.name;
-function Dialog({ title, close, children, error }) {
+function Dialog({ title, close, children, error, side }) {
   const ref = useRef();
   useEffect(() => {
     const d = ref.current;
@@ -80,6 +83,8 @@ function Dialog({ title, close, children, error }) {
   }, []);
   return (
     <dialog
+      className={side ? 'drawer' : ''}
+      aria-label={title}
       ref={ref}
       onCancel={(e) => {
         e.preventDefault();
@@ -106,7 +111,7 @@ function Dialog({ title, close, children, error }) {
     </dialog>
   );
 }
-function Metric({ icon: Icon, label, value, hint, tone = '', trend, percent }) {
+function Metric({ icon: Icon, label, value, hint, tone = '' }) {
   return (
     <div className={'metric ' + tone}>
       <div className="flex">
@@ -117,24 +122,17 @@ function Metric({ icon: Icon, label, value, hint, tone = '', trend, percent }) {
       </div>
       <b>{value}</b>
       <small>{hint}</small>
-      {!!trend?.length && (
-        <div aria-hidden="true" className="trend">
-          {trend.map((h, i) => (
-            <i key={i} style={{ height: Math.max(4, (h * 100) / Math.max(1, ...trend)) + '%' }} />
-          ))}
-        </div>
-      )}
-      {percent != null && (
-        <div className="arc" aria-hidden="true" style={{ '--value': percent + '%' }}>
-          {percent === 100 ? <Check /> : <Activity />}
-        </div>
-      )}
     </div>
   );
 }
 function Day({ view: v, date, x, open, dep, base, query, search, editCell }) {
   const [working, toggleWorking] = useState(false);
-  const [chart, toggleChart] = useState(false);
+  const visible = v.people.filter(
+    (e) =>
+      e.name.toLowerCase().includes(query.toLowerCase().trim()) &&
+      (!working || v.shifts.some((s) => s.employeeId === e.id)),
+  );
+  const [chart, toggleChart] = useState(true);
   const total = v.list.length,
     style = { '--tick': 200 / total + '%', gridTemplateColumns: 'repeat(' + total + ',minmax(24px, 1fr))' };
   const max = Math.max(1, ...v.list.flatMap((t) => [t.required || 0, t.onLine]));
@@ -150,13 +148,15 @@ function Day({ view: v, date, x, open, dep, base, query, search, editCell }) {
             <Search />
             <input placeholder="Найти сотрудника" value={query} onChange={(e) => search(e.target.value)} />
           </div>
-          <label className="check">
-            <input type="checkbox" checked={working} onChange={() => toggleWorking(!working)} /> Со сменой
-          </label>
-          <button aria-pressed={chart} onClick={() => toggleChart(!chart)}>
-            <ChartNoAxesCombined />
-            {chart ? 'Скрыть график' : 'Диаграмма'}
-          </button>
+          <ViewOptions count={Number(working) + Number(!chart)}>
+            <label className="check">
+              <input type="checkbox" checked={working} onChange={() => toggleWorking(!working)} /> Со сменой
+            </label>
+            <label className="check">
+              <input type="checkbox" checked={chart} onChange={() => toggleChart(!chart)} />
+              Диаграмма
+            </label>
+          </ViewOptions>
           <button onClick={() => open('group')}>
             <SlidersHorizontal />
             Правка отдела
@@ -218,7 +218,7 @@ function Day({ view: v, date, x, open, dep, base, query, search, editCell }) {
                     }
                     onClick={() => open('slot', c)}
                   >
-                    {(k === 'surplus' || k === 'deficit') && c[k] === 0 ? '' : fmt(c[k])}
+                    {fmt(c[k])}
                   </button>
                 ))}
               </div>
@@ -239,84 +239,78 @@ function Day({ view: v, date, x, open, dep, base, query, search, editCell }) {
               </div>
             </div>
           )}
-          {v.people
-            .filter(
-              (e) =>
-                e.name.toLowerCase().includes(query.toLowerCase().trim()) &&
-                (!working || v.shifts.some((s) => s.employeeId === e.id)),
-            )
-            .map((e, i) => {
-              const s = v.shifts.find((s) => s.employeeId === e.id),
-                a = v.avail.get(e.id),
-                pin = x.locks.some((l) => who(l, date, e.id));
-              const status = a?.status || 'unknown';
-              return (
-                <div className="line person" key={e.id}>
-                  <button onClick={() => editCell(date, dep, e)} title={e.name}>
-                    <span className={'avatar a' + (i % 4)}>
-                      {e.name
-                        .split(' ')
-                        .map((n) => n[0])
-                        .slice(0, 2)
-                        .join('')}
-                    </span>
-                    <span className="personname">
-                      {e.name}
-                      <small>
-                        {s
-                          ? 'Перерыв ' + s.breakStart + ' – ' + s.breakEnd
-                          : status === 'available'
-                            ? 'Без назначения'
-                            : statuses[status]}
-                      </small>
-                    </span>
-                    {pin && <LockKeyhole />}
-                  </button>
-                  <div style={style} className="tracks">
-                    {v.list.map((t, i) =>
-                      t.deficit > 0 ? (
-                        <i className="riskBand" key={t.start} style={{ gridColumn: i + 1, gridRow: 1 }} />
-                      ) : null,
-                    )}
-                    {s ? (
-                      <button
-                        className="work"
+          {!visible.length && <p className="pad">По фильтру никого нет</p>}
+          {visible.map((e, i) => {
+            const s = v.shifts.find((s) => s.employeeId === e.id),
+              a = v.avail.get(e.id),
+              pin = x.locks.some((l) => who(l, date, e.id));
+            const status = a?.status || 'unknown';
+            return (
+              <div className="line person" key={e.id}>
+                <button onClick={() => editCell(date, dep, e)} title={e.name}>
+                  <span className={'avatar a' + (i % 4)}>
+                    {e.name
+                      .split(' ')
+                      .map((n) => n[0])
+                      .slice(0, 2)
+                      .join('')}
+                  </span>
+                  <span className="personname">
+                    {e.name}
+                    <small>
+                      {s
+                        ? 'Перерыв ' + s.breakStart + ' – ' + s.breakEnd
+                        : status === 'available'
+                          ? 'Без назначения'
+                          : statuses[status]}
+                    </small>
+                  </span>
+                  {pin && <LockKeyhole />}
+                </button>
+                <div style={style} className="tracks">
+                  {v.list.map((t, i) =>
+                    t.deficit > 0 ? (
+                      <i className="riskBand" key={t.start} style={{ gridColumn: i + 1, gridRow: 1 }} />
+                    ) : null,
+                  )}
+                  {s ? (
+                    <button
+                      className="work"
+                      style={{
+                        gridRow: 1,
+                        gridColumn:
+                          slot(s.start) -
+                          slot(v.list[0].start) +
+                          1 +
+                          ' / span ' +
+                          (slot(s.end) - slot(s.start)),
+                      }}
+                      onClick={() => editCell(date, dep, e)}
+                      title={'Перерыв ' + s.breakStart + '–' + s.breakEnd}
+                    >
+                      <span
                         style={{
-                          gridRow: 1,
-                          gridColumn:
-                            slot(s.start) -
-                            slot(v.list[0].start) +
-                            1 +
-                            ' / span ' +
-                            (slot(s.end) - slot(s.start)),
+                          left:
+                            ((slot(s.breakStart) - slot(s.start)) * 100) / (slot(s.end) - slot(s.start)) +
+                            '%',
+                          width:
+                            ((slot(s.breakEnd) - slot(s.breakStart)) * 100) / (slot(s.end) - slot(s.start)) +
+                            '%',
                         }}
-                        onClick={() => editCell(date, dep, e)}
-                        title={'Перерыв ' + s.breakStart + '–' + s.breakEnd}
                       >
-                        <span
-                          style={{
-                            left:
-                              ((slot(s.breakStart) - slot(s.start)) * 100) / (slot(s.end) - slot(s.start)) +
-                              '%',
-                            width:
-                              ((slot(s.breakEnd) - slot(s.breakStart)) * 100) /
-                                (slot(s.end) - slot(s.start)) +
-                              '%',
-                          }}
-                        >
-                          {slot(s.breakEnd) - slot(s.breakStart) >= 2 ? s.breakStart : ''}
-                        </span>
-                        <b>{slot(s.breakStart) - slot(s.start) > 2 ? s.start + ' – ' + s.end : ''}</b>
-                      </button>
-                    ) : (
-                      <button className={'absent ' + status} onClick={() => editCell(date, dep, e)}>
-                        {status === 'available' ? 'Без назначения' : statuses[status]}
-                      </button>
-                    )}
-                  </div>
+                        {slot(s.breakEnd) - slot(s.breakStart) >= 2 ? s.breakStart : ''}
+                      </span>
+                      <b>{slot(s.breakStart) - slot(s.start) > 2 ? s.start + ' – ' + s.end : ''}</b>
+                    </button>
+                  ) : (
+                    <button className={'absent ' + status} onClick={() => editCell(date, dep, e)}>
+                      {status === 'available' ? 'Без назначения' : statuses[status]}
+                    </button>
+                  )}
                 </div>
-              );
-            })}
+              </div>
+            );
+          })}
         </div>
       </div>
     </section>
@@ -330,10 +324,12 @@ function Load({ x, date, dep, apply, forecastFile, setDraft }) {
     [end, E] = useState(h?.end || '20:00');
   const [calls, C] = useState(Object.fromEntries(x.forecast.filter(is).map((f) => [f.hour, f.calls])));
   const [motion, toggle] = useState(false);
+  const [factor, setFactor] = useState(r.loadMultiplier ?? 1);
   const hh = slots(slot(start), slot(end)).filter((h) => h.endsWith(':00'));
   const all = slots(0, 49).filter((t) => t.endsWith(':00'));
   function submit(e) {
     e.preventDefault();
+    if (!hh.length) return;
     const f = new FormData(e.target),
       y = motion ? allowMotion(x, +f.get('shiftOffset'), +f.get('breakOffset')) : clone(x);
     y.rules.ahtSeconds = Number(f.get('aht')) * 60;
@@ -346,7 +342,7 @@ function Load({ x, date, dep, apply, forecastFile, setDraft }) {
     y.dailyNeeds = y.dailyNeeds.filter((s) => !is(s));
     if (f.get('norm') !== '') y.dailyNeeds.push({ date, departmentId: dep, required: Number(f.get('norm')) });
     y.source = 'Ручная настройка · ' + (x.source || 'ввод прогноза').replace(/^Ручная настройка · /, '');
-    apply(y);
+    apply(y, null, null, e.nativeEvent.submitter?.name !== 'saveOnly');
   }
   return (
     <form
@@ -357,33 +353,77 @@ function Load({ x, date, dep, apply, forecastFile, setDraft }) {
       className="board pad"
       onSubmit={submit}
     >
-      <h2>Прогноз исходящих звонков</h2>
-      <p>Источник · {x.source || 'Прогноз не задан'}</p>
-      <div className="flex wrap">
-        <label className="upload compact">
-          <Upload />
-          Прогноз CSV / JSON
-          <input
-            type="file"
-            accept=".csv,.json"
-            aria-label="Прогноз CSV"
-            onChange={(e) => {
-              forecastFile(e.target.files[0]);
-              e.target.value = '';
-            }}
-          />
-        </label>
-        <button type="button" onClick={() => forecastFile('demo')}>
-          Демо-прогноз · 30.11 и 01.12
+      <div className="toolbar">
+        <h2>Прогноз исходящих звонков</h2>
+
+        <div className="flex wrap">
+          <label className="upload compact">
+            <Upload />
+            Прогноз CSV / JSON
+            <input
+              type="file"
+              accept=".csv,.json"
+              aria-label="Прогноз CSV"
+              onChange={(e) => {
+                forecastFile(e.target.files[0]);
+                e.target.value = '';
+              }}
+            />
+          </label>
+          {x.departments.some((d) => d.id === 'd1') && (
+            <button type="button" onClick={() => forecastFile('demo')}>
+              Демо-прогноз · 30.11 и 01.12
+            </button>
+          )}
+        </div>
+      </div>
+      <p>{h ? x.source : 'Введите число попыток для каждого часа или загрузите прогноз.'}</p>
+      <div className="forecastPlot scroller">
+        {hh.map((hour) => (
+          <label key={hour}>
+            <span
+              className="previewBar"
+              title={hour + ' · попыток с множителем ' + fmt(Number(calls[hour] || 0) * factor)}
+            >
+              <i
+                style={{
+                  height:
+                    (90 * Number(calls[hour] || 0)) / Math.max(1, ...hh.map((h) => Number(calls[h] || 0))) +
+                    '%',
+                }}
+              />
+            </span>
+            {hour}
+            <input
+              aria-label={'Попыток в ' + hour}
+              required
+              type="number"
+              min="0"
+              value={calls[hour] ?? ''}
+              onChange={(e) => C({ ...calls, [hour]: e.target.value })}
+            />
+          </label>
+        ))}
+        {!hh.length && <p role="alert">Окончание должно быть позже начала.</p>}
+      </div>
+      <div className="toolbar">
+        <strong>
+          Попыток за день · {fmt(hh.reduce((n, h) => n + Number(calls[h] || 0), 0) * Number(factor))}
+        </strong>
+        <button
+          type="button"
+          onClick={() => {
+            setDraft(true);
+            C(Object.fromEntries(hh.map((t) => [t, 80])));
+          }}
+        >
+          Заполнить по 80
         </button>
       </div>
+      <hr />
       <p>
-        Файл заменит весь прогноз. Колонки CSV — date,department,hour,calls. Демо содержит три отдела из
-        исходной книги. Сначала загрузите её через «Импорт».
-      </p>
-      <p>
-        Почасовой прогноз для выбранных даты и отдела. Длительность и занятость применяются ко всем периодам
-        набора.
+        Часы и норма относятся к выбранному дню и отделу. Длительность, занятость и множитель действуют на
+        весь расчёт.
       </p>
       <div className="fields">
         <label>
@@ -426,8 +466,16 @@ function Load({ x, date, dep, apply, forecastFile, setDraft }) {
           />
         </label>
         <label>
-          Множитель нагрузки
-          <input required type="number" step="any" min="0" name="mult" defaultValue={r.loadMultiplier ?? 1} />
+          Множитель
+          <input
+            required
+            type="number"
+            step="any"
+            min="0"
+            name="mult"
+            value={factor}
+            onChange={(e) => setFactor(e.target.value)}
+          />
         </label>
         <label>
           Норма за день, чел.
@@ -460,42 +508,15 @@ function Load({ x, date, dep, apply, forecastFile, setDraft }) {
           ))}
         </div>
       )}
-      <p>
-        Без разрешения действуют варианты из входа. За пределы окна выходить нельзя. Начало смены меняется
-        только при автоназначении и достаточно широком окне.
-      </p>
-      <hr />
-      <div className="toolbar">
-        <h3>Попыток за час</h3>
-        <button
-          type="button"
-          onClick={() => {
-            setDraft(true);
-            C(Object.fromEntries(hh.map((t) => [t, 80])));
-          }}
-        >
-          Заполнить по 80
-        </button>
-      </div>
-      <div className="fields">
-        {hh.map((hour) => (
-          <label key={hour}>
-            {hour}
-            <input
-              required
-              type="number"
-              min="0"
-              value={calls[hour] ?? ''}
-              onChange={(e) => C({ ...calls, [hour]: e.target.value })}
-            />
-          </label>
-        ))}
-      </div>
-      <p>
-        Потребность = звонки за час × множитель × секунды на попытку / (3 600 × доля занятости), округление
-        вверх. Половины часа равномерны.
-      </p>
-      <button className="primary" disabled={!hh.length}>
+      <details>
+        <summary>Как рассчитывается потребность</summary>
+        <p>
+          Без разрешения действуют варианты из входа. Границы доступности обязательны. Потребность = звонки за
+          час × множитель × секунды на попытку / (3 600 × доля занятости), округление вверх. Половины часа
+          равномерны.
+        </p>
+      </details>
+      <button type="submit" name="saveOnly" disabled={!hh.length}>
         <Check />
         Сохранить условия
       </button>
@@ -642,13 +663,30 @@ function ShiftEditor({ x, date, dep, v, employee, apply }) {
           )}
           {allowed.length > 0 && (
             <>
-              <small>
-                Разрешённые начала перерыва для этой смены ·{' '}
+              <small>Допустимые перерывы</small>
+              <div className="flex wrap breakChoices">
                 {allowed
                   .filter((t) => t.start === s.start && t.end === s.end)
-                  .flatMap((t) => t.breakStarts)
-                  .join(', ')}
-              </small>
+                  .flatMap((t) =>
+                    t.breakStarts.map((start) => {
+                      const end = clock(slot(start) + t.breakMinutes / 30);
+                      return (
+                        <button
+                          type="button"
+                          key={t.id + start}
+                          onClick={(e) => {
+                            const fields = e.currentTarget.form.elements;
+                            fields.breakStart.value = start;
+                            fields.breakEnd.value = end;
+                            warn('');
+                          }}
+                        >
+                          {start}–{end}
+                        </button>
+                      );
+                    }),
+                  )}
+              </div>
               <label className="check">
                 <input type="checkbox" name="replace" />
                 Заменить шаблон и правила на выбранную дату
@@ -766,6 +804,20 @@ function PersonEditor({ x, dep, employee, apply }) {
 }
 
 function App() {
+  const [dark, setDark] = useState(() => {
+    try {
+      return localStorage.getItem('ritm-theme') === 'dark';
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    try {
+      localStorage.setItem('ritm-theme', dark ? 'dark' : 'light');
+    } catch {}
+  }, [dark]);
+
   const [brush, select] = useState(null);
   const [undo, setUndo] = useState(null);
   const [focus, setFocus] = useState(false);
@@ -875,10 +927,13 @@ function App() {
   }
   async function demo(type) {
     const data = await api('example?case=' + type);
-    await install(data, type === 'auto' ? 'Демо · с нуля' : 'Демо · 15 декабря');
+    await install(
+      data,
+      type === 'auto' ? 'Демо · с нуля' : type === 'month' ? 'Демо · 35 дней' : 'Демо · 15 декабря',
+    );
   }
   useEffect(() => {
-    run(() => demo('fixed'));
+    run(() => demo('month'));
   }, []);
   function forecastFile(file) {
     if (!file) return;
@@ -894,11 +949,23 @@ function App() {
       open('forecast', { y });
     });
   }
-  function apply(next, newDep, manual) {
+  function apply(next, newDep, manual, recalc = false) {
     run(async () => {
       next.inputRevision = x.inputRevision + 1;
       await api('validate', next);
       setUndo(null);
+      if (recalc) {
+        const calc = await api('calculate', next);
+        setResult(calc);
+        if (!base) setBase(calc);
+        setDraft(false);
+        setX(next);
+        mark(false);
+        close();
+        go(date, dep);
+        tell('Расчёт обновлён · ' + calc.calculationId.slice(0, 8));
+        return;
+      }
       if (manual && result && !dirty && result.shifts.some((s) => who(s, date, manual.id))) {
         const subset = new Set(next.horizons.map((h) => JSON.stringify([h.date, h.departmentId])));
         const untouched = next.baseline.filter((s) => !subset.has(JSON.stringify([s.date, s.departmentId])));
@@ -925,7 +992,10 @@ function App() {
       mark(true);
       close();
       tell('Изменения сохранены в рабочей копии. Пересчитайте для обновления результата.');
-      if (tab === 'Планирование') T('Календарь');
+      if (tab === 'Планирование') {
+        T('Календарь');
+        window.scrollTo(0, 0);
+      }
     });
   }
   function calculate() {
@@ -936,8 +1006,11 @@ function App() {
       setResult(r);
       if (!base) setBase(r);
       mark(false);
-      T('Календарь');
-      M('День');
+      window.scrollTo(0, 0);
+      if (tab !== 'Аналитика') {
+        T('Календарь');
+        M('День');
+      }
       tell('Расчёт обновлён · ' + r.calculationId.slice(0, 8));
     });
   }
@@ -977,7 +1050,7 @@ function App() {
         {error ? (
           <div className="error">
             {error}
-            <button onClick={() => run(() => demo('fixed'))}>Повторить</button>
+            <button onClick={() => run(() => demo('month'))}>Повторить</button>
           </div>
         ) : (
           'Подготовка расписания…'
@@ -1074,12 +1147,22 @@ function App() {
     tell('Последняя правка отменена.');
   }
   function go(d, k) {
+    window.scrollTo(0, 0);
     if (k) P(k);
     D(d);
     M('День');
     T('Календарь');
   }
+  function editLoad(c) {
+    T('Планирование');
+    close();
+    window.scrollTo(0, 0);
+    requestAnimationFrame(() =>
+      document.querySelector('[aria-label="Попыток в ' + c.start.slice(0, 2) + ':00"]')?.select(),
+    );
+  }
   function nav(dir) {
+    if (tab !== 'Календарь') return D(plus(date, dir));
     if (mode === 'Месяц') {
       const d = new Date(date.slice(0, 8) + '01T00:00:00Z');
       d.setUTCMonth(d.getUTCMonth() + dir);
@@ -1106,16 +1189,30 @@ function App() {
   const exports = (
     <button
       className="export"
-      disabled={!r || busy || draft}
-      title="Все рассчитанные отделы и даты"
-      onClick={() => saveJson('wfm-' + r.calculationId, r)}
+      disabled={!r || busy || draft || !has}
+      title={
+        has ? 'Все рассчитанные отделы и даты + выбранный день' : 'Для выбранного дня и отдела нет расчёта'
+      }
+      onClick={() =>
+        saveJson('wfm-' + r.calculationId, {
+          ...r,
+          selection: { date, departmentId: dep, summary: selectionSummary(r, date, dep) },
+        })
+      }
     >
       <Download />
       Экспорт JSON
     </button>
   );
   const demoLabel = source.startsWith('Демо');
-  const dailyLabel = v.scheduled + ' / ' + fmt(v.norm);
+  function staffLabel(e) {
+    const fromResult = r?.daily.some((d) => match(d, date, e.departmentId));
+    const s = (fromResult ? r.shifts : x.baseline).find((s) => who(s, date, e.id));
+    if (s) return s.start + '–' + s.end;
+    const a = x.availability.find((a) => who(a, date, e.id));
+    return a?.status === 'available' ? 'Без назначения' : statuses[a?.status || 'unknown'];
+  }
+  const dailyLabel = v.scheduled + ' / ' + (v.norm == null ? 'нет нормы' : fmt(v.norm));
   return (
     <>
       <header className="top">
@@ -1138,11 +1235,10 @@ function App() {
             </button>
           </div>
           <div className="crumb">
-            <Headset />
-            <div>
-              <small>Контакт-центр</small>Взыскание
-            </div>
             <span className={demoLabel ? 'demoLabel' : 'localLabel'}>{demoLabel ? 'Демо' : 'Локально'}</span>
+            <span>Взыскание</span>
+            <ChevronRight />
+            {tab}
           </div>
           <nav aria-label="Основное меню">
             <small>Рабочее пространство</small>
@@ -1156,6 +1252,7 @@ function App() {
                 onClick={() => {
                   if (name !== tab && !leave()) return;
                   T(name);
+                  window.scrollTo(0, 0);
                   fail('');
                   tell('');
                 }}
@@ -1182,7 +1279,12 @@ function App() {
                     </button>
                   ))}
                 {v.list.filter((t) => t.deficit > 0).length > 4 && (
-                  <button onClick={() => T('Аналитика')}>
+                  <button
+                    onClick={() => {
+                      T('Аналитика');
+                      window.scrollTo(0, 0);
+                    }}
+                  >
                     Все интервалы <ArrowRight />
                   </button>
                 )}
@@ -1203,6 +1305,14 @@ function App() {
               Импорт
             </button>
             {exports}
+            <button
+              className="icon theme"
+              aria-label={dark ? 'Светлая тема' : 'Тёмная тема'}
+              title={dark ? 'Светлая тема' : 'Тёмная тема'}
+              onClick={() => setDark(!dark)}
+            >
+              {dark ? <Sun /> : <Moon />}
+            </button>
             <button className="icon" aria-label="Сведения" onClick={() => open('details')}>
               <Info />
             </button>
@@ -1215,21 +1325,38 @@ function App() {
             <h1>{tab === 'Календарь' ? 'Календарь смен' : tab}</h1>
             <button className="plain source" onClick={() => open('data')}>
               <span className="dot" />
-              {demoLabel ? 'Синтетический прогноз · ' + source.replace('Демо · ', '') : source}
+              {demoLabel
+                ? x.source?.includes('Импорт ·')
+                  ? x.source
+                  : 'Синтетический прогноз · ' + source.replace('Демо · ', '')
+                : source}
               <ChevronDown />
             </button>
           </div>
           <div className="flex wrap actions">
-            <button
-              className="primary"
-              disabled={busy}
-              type={tab === 'Планирование' ? 'submit' : 'button'}
-              form={tab === 'Планирование' ? 'loadForm' : undefined}
-              onClick={tab === 'Планирование' ? undefined : () => (has ? calculate() : T('Планирование'))}
-            >
-              <RefreshCw />
-              {tab === 'Планирование' ? 'Сохранить условия' : has ? 'Пересчитать' : 'Задать прогноз'}
-            </button>
+            {tab === 'Аналитика' && (
+              <button disabled={!base || !r || !has} onClick={() => open('compare')}>
+                <History />
+                Сравнить с базой
+              </button>
+            )}
+            {tab === 'Сотрудники' ? (
+              <button className="primary" onClick={() => open('person')}>
+                <Plus />
+                Добавить
+              </button>
+            ) : (
+              <button
+                className="primary"
+                disabled={busy}
+                type={tab === 'Планирование' ? 'submit' : 'button'}
+                form={tab === 'Планирование' ? 'loadForm' : undefined}
+                onClick={tab === 'Планирование' ? undefined : () => (has ? calculate() : T('Планирование'))}
+              >
+                <RefreshCw />
+                {tab === 'Планирование' ? 'Рассчитать график' : has ? 'Пересчитать' : 'Задать прогноз'}
+              </button>
+            )}
           </div>
         </div>
         {error && !dialog && (
@@ -1238,36 +1365,36 @@ function App() {
           </div>
         )}
         {draft && (
-          <div className="note">Условия изменены. Сохраните их и пересчитайте график перед экспортом.</div>
+          <div className="note">Условия изменены. Нажмите «Рассчитать график» для обновления и экспорта.</div>
         )}
         {message && (
           <div className={'note flex ' + (brush ? 'editMessage' : '')}>
             {message}
-            <button className="icon" onClick={() => tell('')}>
+            <button className="icon" aria-label="Закрыть уведомление" onClick={() => tell('')}>
               <X />
             </button>
           </div>
         )}
-        {tab !== 'Сотрудники' && (
-          <div className="filters">
-            <div className="picker">
-              <button aria-label="Назад" onClick={() => leave() && nav(-1)}>
-                <ChevronLeft />
-              </button>
-              <label>
-                <CalendarDays />
-                {dateStr(date, { day: 'numeric', month: 'long', year: 'numeric' })}
-                <input
-                  aria-label="Дата"
-                  type="date"
-                  value={date}
-                  onChange={(e) => e.target.value && leave() && D(e.target.value)}
-                />
-              </label>
-              <button aria-label="Вперёд" onClick={() => leave() && nav(1)}>
-                <ChevronRight />
-              </button>
-            </div>
+        <div className="filters">
+          <div className="picker">
+            <button aria-label="Назад" onClick={() => leave() && nav(-1)}>
+              <ChevronLeft />
+            </button>
+            <label>
+              <CalendarDays />
+              {dateStr(date, { day: 'numeric', month: 'long', year: 'numeric' })}
+              <input
+                aria-label="Дата"
+                type="date"
+                value={date}
+                onChange={(e) => e.target.value && leave() && D(e.target.value)}
+              />
+            </label>
+            <button aria-label="Вперёд" onClick={() => leave() && nav(1)}>
+              <ChevronRight />
+            </button>
+          </div>
+          {tab !== 'Сотрудники' && (
             <label className="dep">
               <Layers3 />
               <select aria-label="Отдел" value={dep} onChange={(e) => leave() && P(e.target.value)}>
@@ -1278,40 +1405,44 @@ function App() {
                 ))}
               </select>
             </label>
-            {tab === 'Календарь' && (
-              <>
-                <button
-                  className="rosterButton"
-                  aria-pressed={!!brush}
-                  onClick={() => {
-                    select(brush ? null : { status: 'pick' });
-                    tell('');
-                    fail('');
-                  }}
-                >
-                  {brush ? <X /> : <PencilLine />}
-                  {brush ? 'Готово' : 'Быстрая правка'}
-                </button>
-                <button className="rosterButton" aria-pressed={focus} onClick={() => setFocus(!focus)}>
-                  {focus ? <Minimize2 /> : <Maximize2 />}
-                  {focus ? 'Вернуть сводку' : 'Только график'}
-                </button>
-                <div className="segments">
-                  {['Месяц', 'Неделя', 'День'].map((k) => (
-                    <button key={k} className={k === mode ? 'chosen' : ''} onClick={() => M(k)}>
-                      {k}
-                    </button>
-                  ))}
-                </div>
-              </>
-            )}
-          </div>
-        )}
+          )}
+          {tab === 'Календарь' && (
+            <>
+              <button
+                className="rosterButton"
+                aria-pressed={!!brush}
+                onClick={() => {
+                  select(brush ? null : { status: 'pick' });
+                  tell('');
+                  fail('');
+                }}
+              >
+                {brush ? <X /> : <PencilLine />}
+                {brush ? 'Готово' : 'Быстрая правка'}
+              </button>
+              <button className="rosterButton" aria-pressed={focus} onClick={() => setFocus(!focus)}>
+                {focus ? <Minimize2 /> : <Maximize2 />}
+                {focus ? 'Вернуть сводку' : 'Только график'}
+              </button>
+              <div className="segments">
+                {['Месяц', 'Неделя', 'День'].map((k) => (
+                  <button
+                    key={k}
+                    aria-pressed={k === mode}
+                    className={k === mode ? 'chosen' : ''}
+                    onClick={() => M(k)}
+                  >
+                    {k}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
         {tab === 'Календарь' && (
           <>
             <div className="metrics">
               <Metric
-                trend={v.coverage.map((c) => c.required)}
                 icon={Target}
                 label="Пик потребности"
                 value={v.coverage.length ? Math.max(...v.coverage.map((c) => c.required)) + ' чел.' : '—'}
@@ -1323,7 +1454,7 @@ function App() {
                 label="Пиковая нехватка"
                 value={v.peak === null ? '—' : v.peak + ' чел.'}
                 hint={
-                  problem
+                  problem?.deficit
                     ? problem.start + ' – ' + problem.end
                     : v.peak === 0
                       ? 'Нагрузка покрыта'
@@ -1331,7 +1462,6 @@ function App() {
                 }
               />
               <Metric
-                percent={percent}
                 icon={ChartNoAxesCombined}
                 label="Покрытие нагрузки"
                 value={v.coverage.length ? pct(percent) : '—'}
@@ -1386,7 +1516,7 @@ function App() {
                   )}
                 </div>
               )}
-              <button className="plain teal" onClick={() => open('compare')} disabled={!r || !base}>
+              <button className="plain teal" onClick={() => open('compare')} disabled={!r || !base || !has}>
                 <History />
                 Сравнить с базой
               </button>
@@ -1445,13 +1575,24 @@ function App() {
         {tab === 'Планирование' && (
           <Load key={date + dep + x.inputRevision} {...{ x, date, dep, apply, forecastFile, setDraft }} />
         )}
-        {tab === 'Аналитика' && <Analytics {...{ x, v, r, base, date, dep, open }} />}
-        {tab === 'Аналитика' && (
-          <button style={{ marginTop: 16 }} disabled={!base || !r} onClick={() => open('compare')}>
-            <History />
-            Сравнить с базой
-          </button>
-        )}
+        {tab === 'Аналитика' &&
+          (has && r ? (
+            <Analytics
+              key={date + dep}
+              {...{ x, v, r, date, dep, open }}
+              go={() => go(date, dep)}
+              change={editLoad}
+            />
+          ) : (
+            <section className="board pad">
+              <h2>{has ? 'Расчёт устарел' : 'Нет прогноза для этого дня и отдела'}</h2>
+              <p>
+                {has
+                  ? 'Нажмите «Пересчитать», чтобы обновить показатели.'
+                  : 'Задайте прогноз в планировании или выберите другую дату.'}
+              </p>
+            </section>
+          ))}
         {tab === 'Сотрудники' && (
           <section className="board">
             <div className="toolbar">
@@ -1466,10 +1607,6 @@ function App() {
                 ))}
               </select>
               <button onClick={() => open('dept')}>Отделы</button>
-              <button className="primary" onClick={() => open('person')}>
-                <Plus />
-                Добавить
-              </button>
             </div>
             <div className="scroller">
               <table>
@@ -1477,19 +1614,28 @@ function App() {
                   <tr>
                     <th>Сотрудник</th>
                     <th>Отдел</th>
-                    <th>Ставка, ₽/ч</th>
+                    <th>Ставка, ₽/ч{demoLabel ? ' · демо' : ''}</th>
                     <th>Статус</th>
                     <th>График на {dateStr(date, { day: 'numeric', month: 'short' })}</th>
                   </tr>
                 </thead>
                 <tbody>
+                  {!x.employees.some(
+                    (e) =>
+                      (!staffDep || e.departmentId === staffDep) &&
+                      e.name.toLowerCase().includes(filter.toLowerCase().trim()),
+                  ) && (
+                    <tr>
+                      <td colSpan="5">Сотрудники не найдены. Проверьте имя и фильтр отдела.</td>
+                    </tr>
+                  )}
                   {x.departments.flatMap((d) =>
                     x.employees
                       .filter(
                         (e) =>
                           e.departmentId === d.id &&
                           (!staffDep || staffDep === d.id) &&
-                          e.name.toLowerCase().includes(filter.toLowerCase()),
+                          e.name.toLowerCase().includes(filter.toLowerCase().trim()),
                       )
                       .map((e) => (
                         <tr key={e.id}>
@@ -1500,7 +1646,7 @@ function App() {
                             </button>
                           </td>
                           <td>{d.name}</td>
-                          <td>{fmt(e.rate)}</td>
+                          <td>{e.rate == null ? 'Не задана' : fmt(e.rate)}</td>
                           <td>{e.active ? 'Активен' : 'Неактивен'}</td>
                           <td>
                             <button
@@ -1510,7 +1656,7 @@ function App() {
                                 open('shift', e);
                               }}
                             >
-                              Открыть <ArrowUpRight />
+                              {staffLabel(e)} <ArrowUpRight />
                             </button>
                           </td>
                         </tr>
@@ -1530,7 +1676,12 @@ function App() {
         </footer>
       </main>
       {dialog && (
-        <Dialog title={title[dialog.kind]} close={close} error={error}>
+        <Dialog
+          side={dialog.kind === 'shift' || dialog.kind === 'group'}
+          title={title[dialog.kind]}
+          close={close}
+          error={error}
+        >
           {dialog.kind === 'data' && (
             <>
               <p>
@@ -1564,6 +1715,11 @@ function App() {
                 />
               </label>
               <h3>Синтетические примеры</h3>
+              <button className="choice" onClick={() => run(() => demo('month'))}>
+                <CalendarDays />
+                35 дней · все отделы
+                <ArrowRight />
+              </button>
               <button className="choice" onClick={() => run(() => demo('fixed'))}>
                 <CalendarRange />
                 15 декабря · перераспределить перерывы
@@ -1601,6 +1757,7 @@ function App() {
                   mark(true);
                   T('Планирование');
                   close();
+                  window.scrollTo(0, 0);
                 }}
               >
                 Применить прогноз
@@ -1714,10 +1871,19 @@ function App() {
                   .map((e) => e.name)
                   .join(', ') || 'Нет'}
               </p>
+              {tab === 'Аналитика' && (
+                <button
+                  onClick={() => {
+                    close();
+                    go(date, dep);
+                  }}
+                >
+                  Открыть график дня
+                </button>
+              )}
               <button
                 onClick={() => {
-                  T('Планирование');
-                  close();
+                  editLoad(c);
                 }}
               >
                 Изменить нагрузку
@@ -1728,7 +1894,7 @@ function App() {
             <>
               {scope(r) === scope(base) ? (
                 <>
-                  <Compare {...{ r, base }} />
+                  <Compare {...{ r, base, date, dep, x }} />
                   <p>
                     База {base.calculationId.slice(0, 8)} → текущий {r.calculationId.slice(0, 8)}. Выбранные
                     отдел и дата. В ячейках указаны значения до и после.

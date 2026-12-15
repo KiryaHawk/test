@@ -1,20 +1,71 @@
 import React, { useState } from 'react';
-import { Search } from 'lucide-react';
-import { fmt, clock, slot, slots, dateStr, daysFor, match, dayView, who, statuses, pct } from './model.js';
+import { Search, SlidersHorizontal, X, PencilLine } from 'lucide-react';
+import {
+  selectionSummary,
+  fmt,
+  clock,
+  slot,
+  slots,
+  dateStr,
+  daysFor,
+  match,
+  dayView,
+  who,
+  statuses,
+  pct,
+} from './model.js';
 const signed = (n) => (n == null ? '—' : (n > 0 ? '+' : '') + fmt(n));
+export function ViewOptions({ children, count }) {
+  const ref = React.useRef(null);
+  React.useEffect(() => {
+    const el = ref.current;
+    const outside = (e) => {
+      if (!el.contains(e.target)) el.open = false;
+    };
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('focusin', outside);
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('focusin', outside);
+    };
+  }, []);
+  return (
+    <details
+      className="viewOptions"
+      ref={ref}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          e.stopPropagation();
+          ref.current.open = false;
+          ref.current.querySelector('summary').focus();
+        }
+      }}
+    >
+      <summary>
+        <SlidersHorizontal />
+        Вид{count > 0 && <b>{count}</b>}
+      </summary>
+      <div>{children}</div>
+    </details>
+  );
+}
 export function Calendar({ mode, date, dep, x, result, go, edit, query, search }) {
   const ds = daysFor(date, mode).filter((d) => mode !== 'Месяц' || d.slice(0, 7) === date.slice(0, 7));
+  const grid = React.useRef(null);
+  React.useEffect(() => {
+    const el = grid.current,
+      day = el?.querySelector('th.focus');
+    if (el && day)
+      el.scrollLeft = Math.max(
+        0,
+        day.offsetLeft - (el.clientWidth + el.querySelector('th').offsetWidth - day.offsetWidth) / 2,
+      );
+  }, [mode, date]);
   const [all, setAll] = useState(false);
   const month = mode === 'Месяц';
   const [working, toggleWorking] = useState(false);
   const [expanded, expand] = useState(false);
   const departments = x.departments.filter((d) => all || d.id === dep);
-  const shifts = [...x.baseline, ...(result?.shifts || [])].filter(
-    (s) => ds.includes(s.date) && (all || s.departmentId === dep),
-  );
-  const min = shifts.reduce((n, s) => Math.min(n, slot(s.start)), 16);
-  const max = shifts.reduce((n, s) => Math.max(n, slot(s.end)), 40);
-  const tenth = (t) => (100 * (slot(t) - min)) / (max - min) + '%';
   const visible = (e) => e.name.toLowerCase().includes(query.toLowerCase().trim());
   const brief = (t) => (t.endsWith(':00') ? t.slice(0, 2) : t.replace(':', ''));
 
@@ -35,22 +86,25 @@ export function Calendar({ mode, date, dep, x, result, go, edit, query, search }
             <Search />
             <input placeholder="Найти сотрудника" value={query} onChange={(e) => search(e.target.value)} />
           </div>
-          <label className="check">
-            <input type="checkbox" checked={working} onChange={() => toggleWorking(!working)} /> Со сменой
-          </label>
-          {!month && (
+          <ViewOptions count={Number(all) + Number(working) + Number(expanded && !month)}>
+            {' '}
             <label className="check">
-              <input type="checkbox" checked={expanded} onChange={() => expand(!expanded)} /> Перерывы
+              <input type="checkbox" checked={working} onChange={() => toggleWorking(!working)} /> Со сменой
             </label>
-          )}
-          <label className="check">
-            <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} />
-            Все отделы
-          </label>
+            {!month && (
+              <label className="check">
+                <input type="checkbox" checked={expanded} onChange={() => expand(!expanded)} /> Перерывы
+              </label>
+            )}
+            <label className="check">
+              <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} />
+              Все отделы
+            </label>
+          </ViewOptions>{' '}
         </div>
       </div>
       <div className="legend">
-        <span>{month ? 'Смена · начало / конец' : 'Смены · ' + clock(min) + '–' + clock(max)}</span>
+        <span>{month ? 'Смена · начало / конец' : 'Смена · время без паузы'}</span>
         <span hidden={month}>Перерыв</span>
         <span>Дефицит</span>
         <span>В · Выходной</span>
@@ -58,7 +112,7 @@ export function Calendar({ mode, date, dep, x, result, go, edit, query, search }
         <span>Б · Больничный</span>
         <span>? · Нет данных</span>
       </div>
-      <div className="scroller gridscroll">
+      <div className="scroller gridscroll" ref={grid}>
         <table className="matrix">
           <thead>
             <tr>
@@ -97,7 +151,9 @@ export function Calendar({ mode, date, dep, x, result, go, edit, query, search }
                           title={v.missing ? 'Нет записей у ' + v.missing + ' чел.' : 'Выходы за день'}
                           className={v.delta < 0 ? 'negative' : ''}
                         >
-                          {month ? v.scheduled + '/' + fmt(v.norm) : v.scheduled + ' / ' + fmt(v.norm)}
+                          {month
+                            ? v.scheduled + '/' + fmt(v.norm)
+                            : v.scheduled + ' / ' + (v.norm == null ? 'нет нормы' : fmt(v.norm))}
                           {!month && v.delta != null && v.delta !== 0 && <strong>{signed(v.delta)}</strong>}
                         </button>
                       </td>
@@ -106,7 +162,7 @@ export function Calendar({ mode, date, dep, x, result, go, edit, query, search }
                   {!month && (
                     <tr>
                       <td>
-                        Баланс на линии<small>Нехватка / избыток, ч</small>
+                        Баланс на линии<small>Дефицит / запас, чел.·ч</small>
                       </td>
                       {days.map((v, i) => (
                         <td key={ds[i]}>
@@ -119,7 +175,7 @@ export function Calendar({ mode, date, dep, x, result, go, edit, query, search }
                             ) : (
                               <span>
                                 {v.loss ? '−' + fmt(v.loss) : '0'} /{' '}
-                                <b style={{ color: '#175cbb' }}>
+                                <b className="surplusValue">
                                   +{fmt(v.coverage.reduce((s, c) => s + c.surplus, 0) / 2)}
                                 </b>
                               </span>
@@ -192,21 +248,17 @@ export function Calendar({ mode, date, dep, x, result, go, edit, query, search }
                                 ) : (
                                   <>
                                     {s.start}–{s.end}
-                                    <i
-                                      className="miniShift"
-                                      aria-hidden="true"
-                                      style={{
-                                        '--begin': tenth(s.start),
-                                        '--stop': tenth(s.breakStart),
-                                        '--resume': tenth(s.breakEnd),
-                                        '--end': tenth(s.end),
-                                      }}
-                                    />
-                                    {expanded && (
-                                      <small>
-                                        Пауза {s.breakStart}–{s.breakEnd}
-                                      </small>
-                                    )}
+                                    <small>
+                                      {expanded
+                                        ? 'Пауза ' + s.breakStart + '–' + s.breakEnd
+                                        : fmt(
+                                            (slot(s.end) -
+                                              slot(s.start) -
+                                              slot(s.breakEnd) +
+                                              slot(s.breakStart)) /
+                                              2,
+                                          ) + ' ч'}
+                                    </small>
                                   </>
                                 )
                               ) : month ? (
@@ -231,8 +283,82 @@ export function Calendar({ mode, date, dep, x, result, go, edit, query, search }
     </section>
   );
 }
-export function Analytics({ x, v, r, base, date, dep, open }) {
+function IntervalPeople({ x, c, open, hide, go, change }) {
+  const on = c.inside.filter((s) => !(s.breakStart <= c.start && c.start < s.breakEnd));
+  return (
+    <aside className="intervalPeople" aria-label="Состав интервала">
+      <header>
+        <h3>
+          {c.start}–{c.end}
+        </h3>
+        <button className="icon" aria-label="Закрыть интервал" onClick={hide}>
+          <X />
+        </button>
+      </header>
+      <div>
+        Нужно {fmt(c.required)} · на линии {on.length}
+      </div>
+      <strong className={c.deficit ? 'bad' : ''}>
+        {c.deficit
+          ? 'Не хватает ' + c.deficit + ' чел.'
+          : c.surplus
+            ? 'Избыток ' + c.surplus + ' чел.'
+            : 'Потребность закрыта'}
+      </strong>
+      <div className="peopleRows">
+        {[
+          [c.breaks, 'Перерыв'],
+          [on, 'На линии'],
+        ].map(([list, label]) => (
+          <section key={label}>
+            <h4>
+              {label} · {list.length}
+            </h4>
+            {list.map((s) => {
+              const e = x.employees.find((e) => e.id === s.employeeId);
+              return (
+                <button key={e.id} onClick={() => open('shift', e)} aria-label={'Изменить смену · ' + e.name}>
+                  <span>
+                    {e.name}
+                    <small>
+                      {label === 'Перерыв' ? s.breakStart + '–' + s.breakEnd : s.start + '–' + s.end}
+                    </small>
+                  </span>
+                  <PencilLine />
+                </button>
+              );
+            })}
+          </section>
+        ))}
+      </div>
+      <div className="flex wrap">
+        <button onClick={() => go(c)}>Открыть график дня</button>
+        <button onClick={() => change(c)}>Изменить нагрузку</button>
+        <button className="plain" onClick={() => open('slot', c)}>
+          Расчёт и отсутствия
+        </button>
+      </div>
+    </aside>
+  );
+}
+export function Analytics({ x, v, r, date, dep, open, go, change }) {
+  const [selected, pick] = useState(null);
+  const current = v.list.find((c) => c.start === selected);
+  const chartRef = React.useRef(null);
+  function choose(c) {
+    pick(c.start);
+    requestAnimationFrame(() => {
+      const wrap = chartRef.current;
+      if (!wrap) return;
+      const rect = wrap.getBoundingClientRect();
+      if (rect.top < 65 || rect.bottom > window.innerHeight) wrap.scrollIntoView({ block: 'start' });
+      wrap.querySelector('[aria-pressed=true]')?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+    });
+  }
+
   const [all, setAll] = useState(false);
+  const [onlyLoss, filterLoss] = useState(false);
+  const rows = v.list.filter((c) => !onlyLoss || c.deficit > 0);
   const list = all ? r?.coverage || [] : v.coverage;
   const max = Math.max(1, ...v.list.flatMap((t) => [t.required || 0, t.onLine]));
   const needed = list.reduce((s, c) => s + c.required, 0),
@@ -274,25 +400,39 @@ export function Analytics({ x, v, r, base, date, dep, open }) {
       <h3>
         {dateStr(date)} · {x.departments.find((d) => d.id === dep)?.name}
       </h3>
-      <p>Столбцы — на линии. Синяя линия — потребность. Красные интервалы требуют внимания.</p>
-      <div className="scroller">
-        <div style={{ minWidth: Math.max(480, v.list.length * 36) }}>
-          <div className="graph">
-            {v.list.map((c) => (
-              <button
-                key={c.start}
-                title={c.start + ' · ' + c.onLine + ' / ' + fmt(c.required)}
-                onClick={() => open('slot', c)}
-              >
-                <i
-                  style={{ height: (130 * c.onLine) / max, background: c.deficit ? '#eb8059' : '#8bd5b9' }}
-                />
-                {c.required != null && <em style={{ bottom: (130 * c.required) / max + 25 }} />}
-                <span>{c.start.endsWith(':00') ? c.start : ''}</span>
-              </button>
-            ))}
+      <p>Столбцы — на линии. Синие отметки — потребность. Оранжевым выделена нехватка.</p>
+      <div ref={chartRef} className={'analysisSplit ' + (current ? 'inspecting' : '')}>
+        <div className="scroller">
+          <div style={{ minWidth: Math.max(390, v.list.length * 26) }}>
+            <div className="graph">
+              {v.list.map((c) => (
+                <button
+                  key={c.start}
+                  aria-pressed={selected === c.start}
+                  aria-label={c.start + ' · на линии ' + c.onLine + ' из ' + c.required}
+                  title={c.start + ' · ' + c.onLine + ' / ' + fmt(c.required)}
+                  onClick={() => choose(c)}
+                >
+                  <i
+                    style={{ height: (130 * c.onLine) / max, background: c.deficit ? '#eb8059' : '#8bd5b9' }}
+                  />
+                  {c.required != null && <em style={{ bottom: (130 * c.required) / max + 25 }} />}
+                  <span>{c.start.endsWith(':00') ? c.start : ''}</span>
+                </button>
+              ))}
+            </div>
           </div>
         </div>
+        {current && (
+          <IntervalPeople c={current} x={x} open={open} hide={() => pick(null)} go={go} change={change} />
+        )}
+      </div>
+      <div className="toolbar">
+        <h3>Интервалы · {rows.length}</h3>
+        <label className="check">
+          <input type="checkbox" checked={onlyLoss} onChange={(e) => filterLoss(e.target.checked)} />
+          Только дефицит
+        </label>
       </div>
       <div className="scroller">
         <table>
@@ -306,10 +446,15 @@ export function Analytics({ x, v, r, base, date, dep, open }) {
             </tr>
           </thead>
           <tbody>
-            {v.list.map((c) => (
-              <tr key={c.start} className={c.deficit ? 'negative' : ''}>
+            {!rows.length && (
+              <tr>
+                <td colSpan="8">Нагрузка покрыта во всех интервалах.</td>
+              </tr>
+            )}
+            {rows.map((c) => (
+              <tr key={c.start} aria-selected={selected === c.start} className={c.deficit ? 'negative' : ''}>
                 <td>
-                  <button className="plain" onClick={() => open('slot', c)}>
+                  <button className="plain" onClick={() => choose(c)}>
                     {c.start}
                   </button>
                 </td>
@@ -328,7 +473,9 @@ export function Analytics({ x, v, r, base, date, dep, open }) {
     </section>
   );
 }
-export function Compare({ r, base }) {
+export function Compare({ r, base, date, dep, x }) {
+  const now = selectionSummary(r, date, dep),
+    initial = selectionSummary(base, date, dep);
   const fields = [
     ['coveragePct', 'Покрытие, %'],
     ['deficitHours', 'Дефицит, чел.·ч'],
@@ -338,7 +485,8 @@ export function Compare({ r, base }) {
   return (
     <>
       <p>
-        Все рассчитанные периоды · {new Date(base.createdAt).toLocaleTimeString('ru-RU')} →{' '}
+        {dateStr(date)} · {x.departments.find((d) => d.id === dep)?.name} ·{' '}
+        {new Date(base.createdAt).toLocaleTimeString('ru-RU')} →{' '}
         {new Date(r.createdAt).toLocaleTimeString('ru-RU')}
       </p>
       <div className="scroller">
@@ -355,12 +503,12 @@ export function Compare({ r, base }) {
             {fields.map(([k, n]) => (
               <tr key={k}>
                 <td>{n}</td>
-                <td>{fmt(base.summary[k])}</td>
-                <td>{fmt(r.summary[k])}</td>
+                <td>{fmt(initial[k])}</td>
+                <td>{fmt(now[k])}</td>
                 <td>
-                  {r.summary[k] == null || base.summary[k] == null
+                  {now[k] == null || initial[k] == null
                     ? '—'
-                    : signed(r.summary[k] - base.summary[k]) + (k === 'coveragePct' ? ' п.п.' : '')}
+                    : signed(now[k] - initial[k]) + (k === 'coveragePct' ? ' п.п.' : '')}
                 </td>
               </tr>
             ))}

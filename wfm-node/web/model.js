@@ -228,3 +228,16 @@ export function scope(r) {
 export function pct(n) {
   return n == null ? 'Нет нагрузки' : n.toLocaleString('ru-RU', { maximumFractionDigits: 2 }) + '%';
 }
+
+export function selectionSummary(calc, date, dep) {
+  const rows = calc.coverage.filter((c) => match(c, date, dep));
+  const total = (k) => rows.reduce((n, c) => n + c[k], 0);
+  return {
+    coveragePct: total('required') ? (100 * total('covered')) / total('required') : null,
+    deficitHours: total('deficit') / 2,
+    surplusHours: total('surplus') / 2,
+    peakDeficit: Math.max(0, ...rows.map((c) => c.deficit)),
+    peakRequired: Math.max(0, ...rows.map((c) => c.required)),
+    understaffed: rows.filter((c) => c.deficit > 0).length,
+  };
+}

@@ -1,0 +1,119 @@
+{
+  "schemaVersion": 1,
+  "inputRevision": 3,
+  "mode": "auto",
+  "departments": [
+    {
+      "id": "A",
+      "name": "Отдел А"
+    }
+  ],
+  "employees": [
+    {
+      "id": "p1",
+      "name": "Оператор 1",
+      "departmentId": "A",
+      "active": true,
+      "rate": null
+    },
+    {
+      "id": "p2",
+      "name": "Оператор 2",
+      "departmentId": "A",
+      "active": true,
+      "rate": 0
+    },
+    {
+      "id": "p3",
+      "name": "Оператор 3",
+      "departmentId": "A",
+      "active": true,
+      "rate": 450
+    }
+  ],
+  "availability": [
+    {
+      "employeeId": "p1",
+      "date": "2026-12-15",
+      "status": "available",
+      "windows": [
+        [
+          "09:00",
+          "12:00"
+        ]
+      ],
+      "templateIds": [
+        "T"
+      ]
+    },
+    {
+      "employeeId": "p2",
+      "date": "2026-12-15",
+      "status": "sick",
+      "windows": [],
+      "templateIds": []
+    },
+    {
+      "employeeId": "p3",
+      "date": "2026-12-15",
+      "status": "sick",
+      "windows": [],
+      "templateIds": []
+    }
+  ],
+  "dailyNeeds": [
+    {
+      "date": "2026-12-15",
+      "departmentId": "A",
+      "required": 2
+    }
+  ],
+  "horizons": [
+    {
+      "date": "2026-12-15",
+      "departmentId": "A",
+      "start": "09:00",
+      "end": "12:00"
+    }
+  ],
+  "forecast": [
+    {
+      "date": "2026-12-15",
+      "departmentId": "A",
+      "hour": "09:00",
+      "calls": 20
+    },
+    {
+      "date": "2026-12-15",
+      "departmentId": "A",
+      "hour": "10:00",
+      "calls": 10
+    },
+    {
+      "date": "2026-12-15",
+      "departmentId": "A",
+      "hour": "11:00",
+      "calls": 20
+    }
+  ],
+  "rules": {
+    "slotMinutes": 30,
+    "ahtSeconds": 288,
+    "occupancy": 0.8,
+    "maxShiftsPerDay": 1,
+    "templates": [
+      {
+        "id": "T",
+        "start": "09:00",
+        "end": "12:00",
+        "breakMinutes": 30,
+        "breakStarts": [
+          "10:00",
+          "10:30"
+        ]
+      }
+    ]
+  },
+  "baseline": [],
+  "locks": []
+}

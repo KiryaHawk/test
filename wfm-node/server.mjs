@@ -7,7 +7,7 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { calculate, validate, check } from './engine.mjs';
-import { example, readExcel, withWeek } from './import.mjs';
+import { demoMonth, example, readExcel, withWeek } from './import.mjs';
 
 const read = (path) => readFile(new URL(path, import.meta.url));
 function documentView() {
@@ -59,10 +59,10 @@ export function serve() {
         if (pathname === '/api/example') {
           const file = searchParams.get('case') === 'auto' ? 'auto' : 'dec15';
           const data = JSON.parse(await read('examples/' + file + '.json'));
-          return send(
-            200,
-            file === 'auto' ? data : withWeek(example(data), JSON.parse(await read('examples/week.json'))),
-          );
+          if (file === 'auto') return send(200, data);
+          const week = JSON.parse(await read('examples/week.json'));
+          const x = withWeek(example(data), week);
+          return send(200, searchParams.get('case') === 'month' ? demoMonth(x, week) : x);
         }
       }
       if (req.method !== 'POST' || !['/api/import', '/api/validate', '/api/calculate'].includes(pathname))
