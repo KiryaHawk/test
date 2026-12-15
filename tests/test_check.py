@@ -23,6 +23,7 @@ class CheckTests(unittest.TestCase):
             ROOT / "README.md",
             ROOT / "AGENTS.md",
             *ROOT.glob("docs/*.md"),
+            *ROOT.glob("docs/*.txt"),
             ROOT / "docs/map.html",
             ROOT / ".github/pull_request_template.md",
             *ROOT.glob(".agents/skills/*/SKILL.md"),

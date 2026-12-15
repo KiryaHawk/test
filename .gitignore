@@ -3,3 +3,6 @@
 !.env.example
 __pycache__/
 *.pyc
+
+node_modules/
+wfm-node/examples/acceptance/*.xlsx
