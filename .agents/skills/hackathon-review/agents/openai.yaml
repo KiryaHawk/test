@@ -1,0 +1,4 @@
+interface:
+  display_name: "Хакатон · Приёмка"
+  short_description: "Проверить текущий результат по критериям HK"
+  default_prompt: "Используй $hackathon-review для проверки указанного PR по критериям задачи HK."

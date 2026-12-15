@@ -1,0 +1,4 @@
+interface:
+  display_name: "Хакатон · Подготовка задачи"
+  short_description: "Собрать задачу HK с границами и проверками"
+  default_prompt: "Используй $hackathon-prepare, чтобы подготовить задачу для Codex по согласованной цели."
