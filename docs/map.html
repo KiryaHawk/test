@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Хакатон · Карта проекта</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f4f4ef;color:#152e32;font:16px/1.5 system-ui,sans-serif}
+main{width:min(1060px,92%);margin:32px auto}
+a{color:#00675e;text-underline-offset:4px}
+header,nav,footer{display:flex;align-items:center;gap:12px 24px;flex-wrap:wrap}
+header{border-bottom:1px solid #bdccc8;padding-bottom:22px;justify-content:space-between}
+strong{font-size:19px;letter-spacing:-.4px}strong:before{content:'✳';margin-right:10px;color:#007a69}
+h1{font-size:clamp(34px,6vw,68px);letter-spacing:-.056em;line-height:1.04;margin:42px 0 16px}
+p{margin:0 0 22px;max-width:65ch;color:#46605f}
+section{display:grid;grid-template-columns: 30% 1fr;border:1px solid #bacac7;border-radius:20px;overflow:hidden;background:white;margin-top:30px}
+#steps{display:flex;flex-direction:column;background:#113638;padding:22px 14px;gap:6px}
+button{border:none;background:none;cursor:pointer;font:inherit;color:inherit}
+#steps button{display:flex;align-items:center;gap:12px;text-align:left;color:#e3efef;padding:17px 12px;border-radius:10px;font-weight:600}
+#steps span{font:13px monospace;opacity:.8}
+#steps button:hover{background:#234f50}
+#steps [aria-pressed=true],#steps [aria-pressed=true]:hover{background:#c9f693;color:#123b36}
+article{padding:clamp(20px,4vw,48px)}
+h2{font-size:30px;line-height:1.15;letter-spacing:-.04em;margin:12px 0}
+small{font-size:14px;color:#496565}
+label{display:flex;gap:12px;padding:13px 0;border-top:1px solid #e0e9e6;align-items:start;cursor:pointer}
+input{width:18px;height:18px;flex:none;accent-color:#057663}
+label:has(:checked){color:#507576;text-decoration:line-through}
+article nav{margin-top:20px}
+footer{justify-content:space-between;margin-top:16px}
+footer button{padding:8px 0;color:#00675e;text-decoration:underline;text-underline-offset:4px}
+@media(max-width:720px){section{display:block}#steps{display:grid;grid-template-columns:1fr 1fr;padding:10px}#steps button{font-size:14px;padding:11px 6px;gap:6px}main{margin:20px auto}h1{margin-top:26px}header nav{gap:8px 15px}}
+</style>
+<main>
+<header><strong>Хакатон</strong><nav>
+<a href="https://chatgpt.com/c/6b1f6b39-5890-83ed-83d1-e2b4eb8a17f3">Продакт</a>
+<a href="https://chatgpt.com/space/page_3fd07eef6bd081918185dce935ea3c58">План</a>
+<a href="https://chatgpt.com/codex/cloud">Codex Cloud</a>
+<a href="https://github.com/KiryaHawk/test">GitHub</a>
+</nav></header>
+<h1>От задания до сдачи</h1>
+<p>Выбери этап, проверь условия и открой нужные материалы. Статусы задач ведём в плане, результаты проверок — в GitHub.</p>
+<section><nav id="steps" aria-label="Этапы"></nav><article id="detail" aria-live="polite"></article></section>
+<footer><small id="score"></small><small>Отметки действуют до перезагрузки страницы.</small><button id="reset">Снять отметки</button></footer>
+<noscript>Для переключения этапов включи JavaScript. Ссылки на план и репозиторий доступны в шапке.</noscript>
+</main>
+<script>
+const repo='https://github.com/KiryaHawk/test', files=repo+'/blob/main/';
+const skill=name=>files+'.agents/skills/hackathon-'+name+'/SKILL.md';
+const stages=[
+ ['Задание','Продакт · Work','Что покажем на демо?','Зафиксируй источник требований и самый короткий путь к проверяемому результату.',
+ ['Срок, часовой пояс и формат сдачи известны','Каждому критерию соответствует проверяемый сценарий','Выбраны обязательные функции и порядок их реализации'],
+ [['Координация',skill('coordinate')],['База знаний и граф',files+'docs/knowledge.md']]],
+ ['Постановка','Продакт · Work','Кто за что отвечает?','Согласуй общие форматы данных до запуска параллельных задач.',
+ ['У каждой задачи есть ID, владелец, критерии и зависимости','Закреплены SHA базы и границы файлов','В поручениях есть необходимые выдержки из закрытых источников'],
+ [['Постановка',skill('prepare')],['Промпты','https://chatgpt.com/space/page_c066aeae0810819187b5b706c1ab18b2']]],
+ ['Запуск','Исполнитель · Cloud','С какой версии начать?','Сверь начальную копию с версией из поручения. Сохрани чужие изменения.',
+ ['Проверены репозиторий, статус дерева и SHA','Прочитаны AGENTS.md и нужный SKILL.md','Базовые проверки прошли, выбрана ветка задачи'],
+ [['Запуск в Cloud',files+'docs/cloud.md'],['Правила',files+'AGENTS.md']]],
+ ['Разработка','Исполнитель · Cloud','Что изменилось?','Воспроизведи сценарий и проверь изменение в границах задачи.',
+ ['Проверены основной сценарий и ошибочный ввод','Обновлены затронутые инструкции и тесты','Открыт PR с результатами для точного SHA'],
+ [['Выполнение',skill('deliver')],['Открытые PR',repo+'/pulls']]],
+ ['Приёмка','Продакт · Work','Выполнены ли критерии?','Сопоставь каждый пункт с фактическим результатом на актуальной версии.',
+ ['Область правок и SHA подтверждены','Проверки CI и сценарии успешно пройдены','Решение зафиксировано, принятые изменения сверены в main'],
+ [['Приёмка',skill('review')],['GitHub Actions',repo+'/actions']]],
+ ['Сдача','Продакт · Work','Готова ли демонстрация?','Пройди весь сценарий из чистой копии в условиях показа.',
+ ['Запуск воспроизведён, демонстрационные данные готовы','Артефакты и доступы проверены по правилам организаторов','В плане сохранены итоговая версия и подтверждение сдачи'],
+ [['Инструкция по запуску',files+'README.md'],['Версии',repo+'/commits/main/']]]
+];
+const el=id=>document.getElementById(id), done=new Set();
+let current=0;
+function score(){el('score').textContent='Проверено '+done.size+' из '+stages.reduce((s,v)=>s+v[4].length,0)}
+function show(i){
+ current=i;
+ [...el('steps').children].forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));
+ const [,owner,title,summary,checks,links]=stages[i], area=el('detail');
+ area.replaceChildren();
+ function add(tag,value=''){const e=document.createElement(tag);e.textContent=value;area.append(e);return e}
+ add('small',owner);add('h2',title);add('p',summary);
+ checks.forEach((v,j)=>{
+  const box=document.createElement('input'),key=i+'-'+j;
+  box.type='checkbox';box.checked=done.has(key);
+  box.onchange=()=>{if(box.checked)done.add(key);else done.delete(key);score()};
+  add('label').append(box,v);
+ });
+ const nav=add('nav');
+ links.forEach(([text,url])=>{const a=document.createElement('a');a.textContent=text;a.href=url;nav.append(a)});
+ score();
+}
+stages.forEach(([name],i)=>{
+ const btn=document.createElement('button'),n=document.createElement('span');
+ n.textContent='0'+(i+1);btn.append(n,name);btn.onclick=()=>show(i);el('steps').append(btn);
+});
+el('reset').onclick=()=>{done.clear();show(current)};
+show(0);
+</script>
+</html>

@@ -26,6 +26,7 @@ flowchart TD
   рабочие деревья. При пересечении согласуй владельца файла до правок.
   Команды и порядок передачи см. в [порядке работы](workflow.md).
 - Если навык не выбран автоматически, открой нужный SKILL.md вручную для
+  [координации](../.agents/skills/hackathon-coordinate/SKILL.md),
   [постановки](../.agents/skills/hackathon-prepare/SKILL.md),
   [выполнения](../.agents/skills/hackathon-deliver/SKILL.md) или
   [приёмки](../.agents/skills/hackathon-review/SKILL.md).
