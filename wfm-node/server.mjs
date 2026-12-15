@@ -7,7 +7,8 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { calculate, validate, check } from './engine.mjs';
-import { demoMonth, example, readExcel, withWeek, excelLayout } from './import.mjs';
+import { workbookDemo } from './workbook-demo.mjs';
+import { example, readExcel, withWeek, excelLayout } from './import.mjs';
 
 const read = (path) => readFile(new URL(path, import.meta.url));
 function documentView() {
@@ -57,12 +58,13 @@ export function serve() {
         if (pathname === '/fonts.css') return send(200, await read('web/fonts.css'), 'text/css');
         if (pathname === '/app.css') return send(200, await read('web/app.css'), 'text/css');
         if (pathname === '/api/example') {
+          if (searchParams.get('case') === 'month') return send(200, await workbookDemo());
           const file = searchParams.get('case') === 'auto' ? 'auto' : 'dec15';
           const data = JSON.parse(await read('examples/' + file + '.json'));
           if (file === 'auto') return send(200, data);
           const week = JSON.parse(await read('examples/week.json'));
           const x = withWeek(example(data), week);
-          return send(200, searchParams.get('case') === 'month' ? demoMonth(x, week) : x);
+          return send(200, x);
         }
       }
       if (req.method !== 'POST' || !['/api/import', '/api/validate', '/api/calculate'].includes(pathname))

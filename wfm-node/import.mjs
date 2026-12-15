@@ -552,31 +552,3 @@ export function withWeek(x, week) {
   }
   return x;
 }
-
-// For the built-in example only. Real XLSX imports have no hourly forecast.
-export function demoMonth(x, week) {
-  const profile = [28, 44, 65, 75, 60, 55, 72, 80, 82, 60, 40, 16];
-  const weight = { A: 1, B: 0.6, C: 0.45 };
-  for (const [departmentId, d] of Object.entries(week)) {
-    for (const { date } of d.table) {
-      if (x.horizons.some((h) => h.date === date && h.departmentId === departmentId)) continue;
-      const weekday = new Date(date).getUTCDay();
-      const scale = weight[departmentId] * [0.55, 1.05, 1, 1.1, 1, 0.95, 0.65][weekday];
-      x.horizons.push({ date, departmentId, start: '08:00', end: '20:00' });
-      profile.forEach((value, i) =>
-        x.forecast.push({ date, departmentId, hour: clock(16 + i * 2), calls: Math.round(value * scale) }),
-      );
-    }
-  }
-  // Each added template is anchored to the imported break. Preserve control-day rules.
-  for (const t of x.rules.templates) {
-    if (!t.id.includes('/')) continue;
-    const center = time(t.breakStarts[0]);
-    t.breakStarts = [-2, -1, 0, 1, 2].map((n) => clock(center + n));
-  }
-  x.employees.forEach((e, i) => {
-    e.rate = 350 + (i % 5) * 25;
-  });
-  x.source = 'Синтетический прогноз · 35 дней · перенос перерывов до 60 мин';
-  return x;
-}

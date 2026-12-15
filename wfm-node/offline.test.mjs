@@ -36,19 +36,32 @@ test('Демо за пять недель. Независимая сверка �
   const x = await (await fetch(url + '/api/example?case=month')).json();
   assert.deepEqual(
     [x.employees.length, x.availability.length, x.dailyNeeds.length, x.horizons.length, x.forecast.length],
-    [50, 1644, 90, 105, 1259],
+    [50, 1644, 90, 105, 1260],
   );
+  const docs = (name) => readFileSync(new URL('../docs/' + name, import.meta.url));
+  const book = await (
+    await fetch(url + '/api/import', {
+      method: 'POST',
+      body: docs('wfm-practice-data.xlsx'),
+    })
+  ).json();
+  assert.deepEqual(x, JSON.parse(docs('Ritm-Demo.json')));
+  for (const key of ['departments', 'employees', 'availability', 'baseline', 'dailyNeeds'])
+    assert.deepEqual(x[key], book.data[key], key);
+  assert.deepEqual(x.importWarnings, book.warnings);
+  assert.equal(book.warnings.length, 29);
+  const dep = x.departments.find((d) => d.name === 'Отдел А').id;
   const original = await (await post({ ...x, locks: x.baseline })).json();
   const next = await (await post(x)).json();
-  x.forecast.find((f) => f.date === '2026-12-15' && f.departmentId === 'A' && f.hour === '14:00').calls = 110;
+  x.forecast.find((f) => f.date === '2026-12-15' && f.departmentId === dep && f.hour === '14:00').calls = 110;
   const peak = await (await post(x)).json();
   assert.equal(new Set([original, next, peak].map((r) => r.calculationId)).size, 3);
   for (const [index, r] of [original, next, peak].entries()) {
-    const summary = selectionSummary(r, '2026-12-15', 'A');
+    const summary = selectionSummary(r, '2026-12-15', dep);
     assert.equal(summary.deficitHours, [4, 0, 3][index]);
     assert.equal(summary.understaffed, [2, 0, 6][index]);
     assert.equal(r.shifts.length, 765);
-    assert.equal(r.coverage.length, 2518);
+    assert.equal(r.coverage.length, 2520);
     assert.equal(new Set(r.shifts.map((s) => s.date + s.employeeId)).size, 765);
     for (const s of r.shifts) {
       const employee = x.employees.find((e) => e.id === s.employeeId);
@@ -289,4 +302,91 @@ test('Правка смены сохраняет другие окна и учи
     ['08:00', '10:00'],
     ['11:00', '15:00'],
   ]);
+});
+
+import { saveSession, restoreSession, clearSession } from './web/session.js';
+test('Восстановление исходника, правок и базы после F5, очистка и отказ хранилища', (t) => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, 'sessionStorage', previous);
+    else delete globalThis.sessionStorage;
+  });
+  const data = new Map();
+  const storage = {
+    getItem: (key) => data.get(key),
+    setItem: (key, value) => data.set(key, value),
+    removeItem: (key) => data.delete(key),
+  };
+  Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: storage });
+  assert.deepEqual(restoreSession(), {});
+  const x = JSON.parse(readFileSync(new URL('./examples/acceptance/01-base.json', import.meta.url)));
+  const base = calculate(x);
+  const state = JSON.parse(
+    JSON.stringify({
+      x,
+      source: 'test',
+      original: { data: x },
+      warnings: [],
+      base,
+      result: base,
+      dirty: false,
+      dep: x.departments[0].id,
+      date: x.horizons[0].date,
+      tab: 'Календарь',
+      mode: 'День',
+    }),
+  );
+  assert.ok(saveSession(state));
+  assert.deepEqual(restoreSession(), state);
+  state.dirty = true;
+  state.x.inputRevision++;
+  assert.ok(saveSession(state));
+  assert.deepEqual(restoreSession(), state);
+  clearSession();
+  assert.deepEqual(restoreSession(), {});
+  saveSession(state);
+  storage.setItem = () => {
+    throw Error('quota');
+  };
+  assert.equal(saveSession(state), false);
+  assert.deepEqual(restoreSession(), {});
+});
+
+test('Правка перерыва не удаляет фактические часы и не меняет ставку', () => {
+  const x = JSON.parse(readFileSync(new URL('../docs/Ritm-Demo.json', import.meta.url)));
+  const shift = x.baseline.find((s) => s.actualHours > 0);
+  const v = x.availability.find((a) => a.employeeId === shift.employeeId && a.date === shift.date);
+  const employee = structuredClone(x.employees.find((e) => e.id === shift.employeeId));
+  const times = {
+    start: shift.start,
+    end: shift.end,
+    breakStart: shift.breakStart,
+    breakEnd: shift.breakEnd,
+  };
+  const time = (s) => Number(s.slice(0, 2)) * 60 + Number(s.slice(3));
+  const clock = (m) => String(Math.floor(m / 60)).padStart(2, '0') + (m % 60 ? ':30' : ':00');
+  for (const delta of [30, 90]) {
+    times.breakStart = clock(time(shift.breakStart) + delta);
+    times.breakEnd = clock(time(shift.breakEnd) + delta);
+    changeDay(
+      x,
+      [shift.employeeId],
+      shift.date,
+      shift.departmentId,
+      'available',
+      times,
+      true,
+      [],
+      shiftWindow(v, shift, times),
+    );
+    validate(x);
+    assert.deepEqual(
+      x.employees.find((e) => e.id === shift.employeeId),
+      employee,
+    );
+    assert.equal(
+      x.baseline.find((b) => b.date === shift.date && b.employeeId === shift.employeeId).actualHours,
+      shift.actualHours,
+    );
+  }
 });

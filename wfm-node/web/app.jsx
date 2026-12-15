@@ -1,5 +1,6 @@
 import { generateForecast, generatedLabel, updateHours, forecastCSV } from './forecast.js';
-import React, { useEffect, useRef, useState } from 'react';
+import { restoreSession, saveSession, clearSession } from './session.js';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   Sun,
@@ -1242,13 +1243,24 @@ function FileStart({
         </section>
         <small>
           <LockKeyhole />
-          Файлы обрабатываются на этом компьютере
+          После импорта данные сохраняются в этой вкладке до её закрытия
         </small>
       </div>
     </main>
   );
 }
+function importWarnings(data) {
+  return Array.isArray(data.importWarnings)
+    ? data.importWarnings.filter((w) => w?.code === 'ACTUAL' && typeof w.message === 'string')
+    : [];
+}
+
 function App() {
+  const [saved, releaseSaved] = useState(restoreSession);
+  useEffect(() => {
+    releaseSaved({});
+  }, []);
+  const [storageFailed, setStorageFailed] = useState(false);
   const [dark, setDark] = useState(() => {
     try {
       return localStorage.getItem('ritm-theme') === 'dark';
@@ -1264,7 +1276,7 @@ function App() {
   }, [dark]);
 
   const [brush, select] = useState(null);
-  const [undo, setUndo] = useState(null);
+  const [undo, setUndo] = useState(saved.undo ?? null);
   const [focus, setFocus] = useState(false);
   const [query, search] = useState('');
   const [compact, collapse] = useState(false);
@@ -1272,16 +1284,16 @@ function App() {
     document.body.classList.toggle('compact-nav', compact);
     return () => document.body.classList.remove('compact-nav');
   }, [compact]);
-  const [x, setX] = useState(null),
-    [source, setSource] = useState(''),
-    [original, store] = useState(null);
-  const [result, setResult] = useState(null),
-    [base, setBase] = useState(null),
-    [dirty, mark] = useState(false);
-  const [date, D] = useState(''),
-    [dep, P] = useState(''),
-    [tab, T] = useState('Календарь'),
-    [mode, M] = useState('День');
+  const [x, setX] = useState(saved.x ?? null),
+    [source, setSource] = useState(saved.source ?? ''),
+    [original, store] = useState(saved.original ?? null);
+  const [result, setResult] = useState(saved.result ?? null),
+    [base, setBase] = useState(saved.base ?? null),
+    [dirty, mark] = useState(saved.dirty ?? false);
+  const [date, D] = useState(saved.date ?? ''),
+    [dep, P] = useState(saved.dep ?? ''),
+    [tab, T] = useState(saved.tab ?? 'Календарь'),
+    [mode, M] = useState(saved.mode ?? 'День');
   useEffect(() => {
     select(null);
   }, [tab, dep, mode]);
@@ -1301,17 +1313,69 @@ function App() {
     };
   }, [focus, tab, brush]);
   const [dialog, show] = useState(null),
-    [error, fail] = useState(''),
+    [error, fail] = useState(saved.error ?? ''),
     [busy, wait] = useState(false),
-    [warnings, W] = useState([]);
+    [warnings, W] = useState(saved.warnings ?? []);
   const [draft, setDraft] = useState(false);
   const leave = () => {
     if (draft && !window.confirm('Сбросить несохранённые условия?')) return false;
     setDraft(false);
     return true;
   };
-  const [hintPending, setHintPending] = useState(false);
-  const [message, tell] = useState('');
+  const [hintPending, setHintPending] = useState(saved.hintPending ?? false);
+  const [message, tell] = useState(saved.x ? 'Рабочая сессия восстановлена.' : '');
+  useLayoutEffect(() => {
+    if (!x) return;
+    setStorageFailed(
+      !saveSession({
+        x,
+        original,
+        source,
+        result,
+        base,
+        dirty,
+        warnings,
+        undo,
+        date,
+        dep,
+        tab,
+        mode,
+        hintPending,
+      }),
+    );
+  }, [x, original, source, result, base, dirty, warnings, undo, date, dep, tab, mode, hintPending]);
+  useEffect(() => {
+    if (!draft && !storageFailed && !busy) return;
+    function protect(e) {
+      e.preventDefault();
+      e.returnValue = true;
+    }
+    window.addEventListener('beforeunload', protect);
+    return () => window.removeEventListener('beforeunload', protect);
+  }, [draft, storageFailed, busy]);
+  function clearWorkspace() {
+    if (
+      !window.confirm(
+        'Очистить график, прогноз и правки в этой вкладке? Файлы на диске останутся без изменений.',
+      )
+    )
+      return;
+    try {
+      clearSession();
+    } catch {
+      if (!storageFailed) return fail('Не удалось очистить данные вкладки. Закройте её вручную.');
+    }
+    setStorageFailed(false);
+    setDraft(false);
+    setHintPending(false);
+    store(null);
+    setX(null);
+    setBase(null);
+    setResult(null);
+    setUndo(null);
+    W([]);
+    close();
+  }
   const [filter, F] = useState(''),
     [staffDep, SD] = useState('');
   const open = (kind, payload) => {
@@ -1335,7 +1399,7 @@ function App() {
       wait(false);
     }
   }
-  async function install(data, name, issues = []) {
+  async function install(data, name, issues = importWarnings(data)) {
     const validation = await api('validate', data);
     data = validation.data || data;
     let r = null;
@@ -1357,6 +1421,7 @@ function App() {
     setFocus(false);
     setX(data);
     store({ data, name, issues });
+    setHintPending(false);
     setSource(name);
     W(issues);
     setResult(r);
@@ -1375,12 +1440,7 @@ function App() {
     close();
   }
   async function demo(type) {
-    if (
-      !window.confirm(
-        'Заменить текущий набор синтетическим примером? Все правки в этой вкладке будут сброшены.',
-      )
-    )
-      return;
+    if (!window.confirm('Заменить текущий набор примером? Все правки в этой вкладке будут сброшены.')) return;
     const data = await api('example?case=' + type);
     await install(
       data,
@@ -1561,7 +1621,7 @@ function App() {
         } else {
           const check = await api('validate', y);
           y = check.data || y;
-          open('json', { y, file: file.name });
+          open('json', { y, file: file.name, issues: importWarnings(y) });
         }
       } else {
         let u;
@@ -1939,6 +1999,12 @@ function App() {
             )}
           </div>
         </div>
+        {storageFailed && (
+          <div className="error" role="alert">
+            Не удалось сохранить сессию в браузере. До обновления страницы выберите «Импорт» → «Сохранить
+            входные данные JSON».
+          </div>
+        )}
         {error && !dialog && (
           <div role="alert" className={'error ' + (brush ? 'editMessage' : '')}>
             {error} · Изменение не применено.
@@ -2327,10 +2393,10 @@ function App() {
               </label>
               <p>Почасовой прогноз CSV или JSON можно добавить или заменить в «Планировании».</p>
               <details>
-                <summary>Синтетические примеры · заменят текущие данные</summary>
+                <summary>Примеры · заменят текущие данные</summary>
                 <button className="choice" onClick={() => run(() => demo('month'))}>
                   <CalendarDays />
-                  35 дней · все отделы
+                  35 дней · исходный Excel и прогноз CSV
                   <ArrowRight />
                 </button>
                 <button className="choice" onClick={() => run(() => demo('fixed'))}>
@@ -2344,14 +2410,22 @@ function App() {
                 </button>
               </details>
               <hr />
-              <button disabled={draft} onClick={() => saveJson('wfm-input-' + x.inputRevision, x)}>
+              <button
+                disabled={draft}
+                onClick={() => saveJson('wfm-input-' + x.inputRevision, { ...x, importWarnings: warnings })}
+              >
                 <Download />
                 Сохранить входные данные JSON
               </button>
               <p>
-                Условия, смены и справочник остаются на вашем компьютере. Скачиваемый набор может содержать
-                персональные данные.
+                {storageFailed
+                  ? 'Автосохранение недоступно.'
+                  : 'После обновления страницы работа продолжится в этой вкладке.'}{' '}
+                Перед закрытием сохраните входной JSON. Он может содержать персональные данные.
               </p>
+              <button disabled={busy} onClick={clearWorkspace}>
+                Очистить данные вкладки
+              </button>
             </>
           )}
           {dialog.kind === 'forecast' &&
